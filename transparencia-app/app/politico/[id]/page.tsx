@@ -32,6 +32,8 @@ import {
 } from "@/lib/parliamentary-cost-periods";
 import { formatPublishedMonth, latestPublishedPeriod, parseSpanishMonthPeriod } from "@/lib/month-periods";
 import { servelParaPolitico } from "@/lib/servel";
+import { probidadParaPolitico } from "@/lib/ficha-probidad";
+import { viajesParaPolitico } from "@/lib/ficha-viajes";
 import { infoprobidadParaPolitico } from "@/lib/infoprobidad";
 import { getDipParaPolitico } from "@/lib/politico-dip";
 import GastosMensuales from "./gastos-mensuales";
@@ -54,6 +56,8 @@ import { AuthorityProfileSummary, AuthorityProfileSources } from "@/components/p
 import { authoritySections, latestProfileAmount } from "@/lib/authority-profile";
 import PoliticoCostoMensual from "@/components/PoliticoCostoMensual";
 import { CamaraTransparencyDetails } from "@/components/politico/CamaraTransparencyDetails";
+import AuthorityProbidad from "@/components/politico/AuthorityProbidad";
+import AuthorityViajes from "@/components/politico/AuthorityViajes";
 import { currentParliamentaryPeriod } from "@/lib/politico-current-period";
 import { summarizeVerifiedNominalVotes } from "@/lib/vote-publication-integrity";
 
@@ -106,7 +110,10 @@ export default async function PoliticoPage({ params }: Props) {
 
   const timeline = getTimelineParaPolitico(pol);
   const remuneracion = await remuneracionParaPolitico(pol.nombre_completo);
-  const probidad = infoprobidadParaPolitico(pol.nombre_completo);
+  const probidad = probidadParaPolitico(pol.nombre_completo);
+  const viajes = viajesParaPolitico(pol.nombre_completo);
+  // Portal oficial de respaldo cuando el registro estructurado no trae enlace propio.
+  const urlPortalProbidad = infoprobidadParaPolitico(pol.nombre_completo).url_portal_oficial;
   const currentPeriod = currentParliamentaryPeriod(pol.militancias);
   const apoyoDiputado = pol.cargo === "Diputado" ? await personalApoyoParaDiputado(diputadoIdParaPolitico(pol)) : null;
   const camaraHistoricalTransparency = pol.cargo === "Senador" ? camaraHistoricalTransparencyForPolitician(pol.nombre_completo) : null;
@@ -300,7 +307,12 @@ export default async function PoliticoPage({ params }: Props) {
     },
   };
 
-  const sections = authoritySections({ hasElectionData: Boolean(pol.votos_2025 || candidatoServel), hasExternalAdvisories: Boolean(advisorySection) });
+  const sections = authoritySections({
+    hasElectionData: Boolean(pol.votos_2025 || candidatoServel),
+    hasExternalAdvisories: Boolean(advisorySection),
+    hasProbidad: Boolean(probidad),
+    hasViajes: viajes.length > 0,
+  });
   const content: Record<string, ReactNode> = {
     resumen: (<AuthorityProfileSummary months={mesesCosto} salary={{amount:remuneracion?.bruto_mensual ?? null,period:remuneracion?.mes ?? null}} expenses={latestProfileAmount(mesesCosto,"gastos")} staff={latestProfileAmount(mesesCosto,"personal")} salarySource={FUENTE_REMUNERACIONES.url} expensesSource={gastos[0]?.url ?? (pol.cargo === "Senador" ? "https://www.senado.cl/transparencia/gastos-operacionales-senadores" : "https://www.camara.cl/transparencia/gastosoperacionales.aspx")} staffSource={pol.cargo === "Diputado" ? `https://www.camara.cl/diputados/detalle/personaldepoyo.aspx?prmId=${diputadoIdParaPolitico(pol) ?? ""}` : apoyoSenador?.asignacion?.source_url ?? "https://www.senado.cl/transparencia/personal-de-apoyo-senadores"} />),
     gastos: (<div className="card-flat authority-expenses-card" id="seccion-gastos">
@@ -531,6 +543,19 @@ export default async function PoliticoPage({ params }: Props) {
                   Resultados oficiales SERVEL 2025 (padrón resumido por circunscripción).
                 </p>
               </div>)}</>),
+    probidad: (<>
+      <div id="seccion-probidad">
+        <p className="authority-profile-empty" style={{ marginTop: 0 }}>
+          Declaración de Intereses y Patrimonio (DIP) · Fuente: InfoProbidad · Ley 20.880
+        </p>
+        <AuthorityProbidad registro={probidad} nombreCompleto={pol.nombre_completo} urlPortalOficial={urlPortalProbidad} />
+      </div>
+    </>),
+    viajes: (<>
+      <div id="seccion-viajes">
+        <AuthorityViajes registros={viajes} />
+      </div>
+    </>),
     antecedentes: (<>
       <div className="politico-secondary-grid" id="seccion-trayectoria">
 
@@ -565,70 +590,6 @@ export default async function PoliticoPage({ params }: Props) {
             )}
           </div>
 
-          {/* Declaración de Intereses y Patrimonio (DIP) */}
-          <div className="card-flat" id="declaracion-probidad" style={{ height: "100%", margin: 0, display: "flex", flexDirection: "column" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: "0.5rem", marginBottom: "0.4rem" }}>
-              <div className="section-title" style={{ margin: 0 }}>
-                Declaración de Intereses y Patrimonio (DIP)
-              </div>
-              <SourceLink href={probidad.url_portal_oficial} target="_blank" rel="noopener noreferrer" style={{ fontSize: "0.72rem", color: "var(--text-subtle)", textDecoration: "none" }}>
-                Fuente: InfoProbidad · Ley 20.880 ↗
-              </SourceLink>
-            </div>
-            {probidad.tiene_declaracion && probidad.ultima_declaracion ? (
-              <div style={{ marginTop: "0.5rem", display: "flex", flexDirection: "column", gap: "0.5rem", flex: 1, justifyContent: "space-between" }}>
-                <div>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: "1rem", flexWrap: "wrap" }}>
-                    <div>
-                      <strong style={{ color: "var(--text-primary)", fontSize: "0.88rem", display: "block" }}>
-                        {probidad.ultima_declaracion.title}
-                      </strong>
-                      <span style={{ fontSize: "0.72rem", color: "var(--text-subtle)", marginTop: "0.15rem", display: "block" }}>
-                        Fecha registrada: {probidad.ultima_declaracion.fecha || "Período vigente"} · {probidad.ultima_declaracion.organismos.join(", ") || pol.cargo}
-                      </span>
-                    </div>
-                    <span className="badge badge-ok" style={{ fontSize: "0.7rem" }}>
-                      {probidad.estado}
-                    </span>
-                  </div>
-                  <p style={{ fontSize: "0.75rem", color: "var(--text-muted)", margin: "0.25rem 0 0", lineHeight: 1.4 }}>
-                    Declaración pública oficial de bienes inmuebles, vehículos, pasivos y actividades profesionales registrada ante Contraloría y el CPLT.
-                  </p>
-                </div>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "0.4rem", flexWrap: "wrap", gap: "0.5rem" }}>
-                  <span style={{ fontSize: "0.72rem", color: "var(--text-subtle)", fontFamily: "monospace" }}>
-                    {probidad.total_declaraciones} {probidad.total_declaraciones === 1 ? "declaración indexada" : "declaraciones indexadas"}
-                  </span>
-                  <SourceLink
-                    href={probidad.url_portal_oficial}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="btn btn-ghost"
-                    style={{ fontSize: "0.72rem", color: "var(--accent)", textDecoration: "none", padding: "0.25rem 0.55rem" }}
-                  >
-                    Ver Declaración Oficial en InfoProbidad ↗
-                  </SourceLink>
-                </div>
-              </div>
-            ) : (
-              <div style={{ marginTop: "0.5rem", display: "flex", flexDirection: "column", gap: "0.5rem", flex: 1, justifyContent: "space-between" }}>
-                <p style={{ fontSize: "0.78rem", color: "var(--text-muted)", lineHeight: 1.5, margin: "0 0 0.5rem 0" }}>
-                  Consulta su registro y declaraciones públicas históricas directamente en el portal oficial de InfoProbidad.
-                </p>
-                <div>
-                  <SourceLink
-                    href={probidad.url_portal_oficial}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="btn btn-ghost"
-                    style={{ fontSize: "0.72rem", color: "var(--accent)", textDecoration: "none" }}
-                  >
-                    Buscar en portal InfoProbidad ↗
-                  </SourceLink>
-                </div>
-              </div>
-            )}
-          </div>
         </div>
       <div style={{ marginTop: "1.5rem" }}>
           <PoliticoTimeline eventos={timeline} nombrePolitico={pol.nombre_completo} />

@@ -2074,7 +2074,7 @@ async function searchFromR2(requestUrl: URL, env: Env) {
     if (!identifier || typeof identifier !== "object") return false;
     const candidate = identifier as JsonRecord;
     if (typeof candidate.scheme !== "string" || typeof candidate.value !== "string") return false;
-    const legalRut = publicLegalRutValue({ scheme: candidate.scheme, value: candidate.value, isPublic: candidate.isPublic === true });
+    const legalRut = publicLegalRutValue({ scheme: candidate.scheme, value: candidate.value, isPublic: candidate.isPublic === true, kind: typeof row.kind === "string" ? row.kind : null });
     return legalRut === compactRutQuery;
   });
   // Parlamentarios no viven en la tabla nacional de funcionarios CPLT. Se

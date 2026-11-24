@@ -22,7 +22,7 @@ describe("contenido verificable de la ficha política", () => {
 
 
   it("conserva todos los detalles como contenido de servidor y ofrece enlaces a sus paneles", () => {
-    const sections=authoritySections({hasElectionData:true,hasExternalAdvisories:true});
+    const sections=authoritySections({hasElectionData:true,hasExternalAdvisories:true,hasProbidad:true,hasViajes:true});
     const content=Object.fromEntries(sections.map(s=>[s.id,createElement("div",{id:s.href.slice(1)},"Detalle de "+s.label)]));
     const html=renderToStaticMarkup(createElement(AuthorityProfile,{sections,content}));
     for(const section of sections){
@@ -60,9 +60,6 @@ describe("contenido verificable de la ficha política", () => {
     expect(chamberRecords).toContain("asesoriaexterna.aspx");
     expect(chamberRecords).toContain('id="asesorias-externas"');
     expect(chamberRecords).toContain("subtotal publicado");
-    expect(chamberRecords).not.toContain("pasajesaereos.aspx");
-    expect(chamberRecords).not.toContain("instanciainternacionales.aspx");
-    expect(chamberRecords).not.toContain("audiencia.aspx");
   });
 
   it("no enlaza una sección electoral cuando la ficha no tiene votos publicados", () => {
@@ -74,5 +71,53 @@ describe("contenido verificable de la ficha política", () => {
     expect(withoutElection).not.toContain('href="#asesorias-externas"');
     expect(withElection).toContain('href="#asesorias-externas"');
     expect(withoutElection).toContain('href="#seccion-gastos"');
+  });
+
+  it("incorpora los paneles de patrimonio y viajes con sus anclas y salvaguardas", () => {
+    const probidadComp = readFileSync(resolve("components/politico/AuthorityProbidad.tsx"), "utf8");
+    const viajesComp = readFileSync(resolve("components/politico/AuthorityViajes.tsx"), "utf8");
+
+    expect(page).toContain("probidadParaPolitico");
+    expect(page).toContain("viajesParaPolitico");
+    expect(page).toContain("hasProbidad:");
+    expect(page).toContain("hasViajes:");
+    expect(page).toContain('id="seccion-probidad"');
+    expect(page).toContain('id="seccion-viajes"');
+    expect(page).toContain("<AuthorityProbidad");
+    expect(page).toContain("<AuthorityViajes");
+    // La tarjeta DIP se trasladó desde Antecedentes al panel de patrimonio.
+    expect(page).not.toContain('id="declaracion-probidad"');
+
+    expect(probidadComp).toContain('id="declaracion-probidad"');
+    expect(probidadComp).toContain("Fecha de la declaración");
+    expect(probidadComp).toContain("Neto derivado (cálculo propio)");
+    expect(probidadComp).toContain("RESERVADO");
+    expect(probidadComp).toContain("familiares");
+    expect(probidadComp).toContain("No publicado por la fuente");
+    expect(probidadComp).toContain("Buscar en el portal oficial de InfoProbidad");
+    expect(probidadComp).toContain("no acredita que la persona carezca de declaración");
+
+    expect(viajesComp).toContain('id="viajes-misiones"');
+    expect(viajesComp).toContain('id="seccion-viajes-misiones"');
+    expect(viajesComp).toContain("No publicado por la fuente");
+    expect(viajesComp).toContain("no es el valor del pasaje");
+    expect(viajesComp).toContain("montosCompletos === false");
+  });
+
+  it("muestra las anclas de los paneles nuevos sólo cuando hay datos que los sustenten", () => {
+    const withData=authoritySections({hasElectionData:true,hasProbidad:true,hasViajes:true});
+    const withoutData=authoritySections({hasElectionData:true});
+    expect(withData.map(s=>s.id)).toContain("probidad");
+    expect(withData.map(s=>s.id)).toContain("viajes");
+    expect(withoutData.some(s=>s.id==="probidad"||s.id==="viajes")).toBe(false);
+
+    const content=Object.fromEntries(withData.map(s=>[s.id,createElement("div",{id:s.href.slice(1)},"Contenido de "+s.label)]));
+    const htmlWith=renderToStaticMarkup(createElement(AuthorityProfile,{sections:withData,content}));
+    expect(htmlWith).toContain('href="#seccion-probidad"');
+    expect(htmlWith).toContain('href="#seccion-viajes"');
+
+    const htmlWithout=renderToStaticMarkup(createElement(AuthoritySectionNav,{hasElectionData:true}));
+    expect(htmlWithout).not.toContain('href="#seccion-probidad"');
+    expect(htmlWithout).not.toContain('href="#seccion-viajes"');
   });
 });

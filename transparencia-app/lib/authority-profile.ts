@@ -9,12 +9,18 @@ const sections: AuthoritySection[] = [
   { id: "dieta", href: "#dieta-parlamentaria", label: "Dieta y períodos", description: "Referencia oficial y componentes", aliases: ["costo-mensual"] },
   { id: "votaciones", href: "#seccion-votaciones", label: "Votaciones", description: "Historial y votos emitidos", aliases: [] },
   { id: "eleccion", href: "#seccion-electoral", label: "Elección 2025", description: "Resultados publicados", aliases: [] },
-  { id: "antecedentes", href: "#seccion-trayectoria", label: "Antecedentes", description: "Timeline, militancias y declaración", aliases: ["declaracion-probidad", "seccion-lobby", "bloque-formacion-dip", "chip-profesion-bcn", "camara-historical-title", "enlace-infoprobidad-oficial"] },
+  { id: "probidad", href: "#seccion-probidad", label: "Patrimonio e intereses", description: "Declaración, bienes y vínculos", aliases: ["declaracion-probidad", "enlace-infoprobidad-oficial", "bloque-formacion-dip"] },
+  { id: "viajes", href: "#seccion-viajes", label: "Viajes y misiones", description: "Misiones, pasajes y registro de viajes", aliases: ["viajes-misiones", "seccion-viajes-misiones"] },
+  { id: "antecedentes", href: "#seccion-trayectoria", label: "Antecedentes", description: "Timeline, militancias y declaración", aliases: ["chip-profesion-bcn", "camara-historical-title"] },
   { id: "fuentes", href: "#fuentes-ficha", label: "Fuentes y alcance", description: "Procedencia y límites de lectura", aliases: [] },
 ];
 
-export function authoritySections({hasElectionData,hasExternalAdvisories=false}:{hasElectionData:boolean;hasExternalAdvisories?:boolean}): AuthoritySection[] {
-  return sections.filter(s => (s.id !== "eleccion" || hasElectionData) && (s.id !== "asesorias" || hasExternalAdvisories));
+export function authoritySections({hasElectionData,hasExternalAdvisories=false,hasProbidad=false,hasViajes=false}:{hasElectionData:boolean;hasExternalAdvisories?:boolean;hasProbidad?:boolean;hasViajes?:boolean}): AuthoritySection[] {
+  return sections.filter(s =>
+    (s.id !== "eleccion" || hasElectionData) &&
+    (s.id !== "asesorias" || hasExternalAdvisories) &&
+    (s.id !== "probidad" || hasProbidad) &&
+    (s.id !== "viajes" || hasViajes));
 }
 export function resolveAuthoritySection(hash:string,available:readonly AuthoritySection[]):AuthoritySection {
   let anchor="";try { anchor=decodeURIComponent(hash.replace(/^#/,"")); } catch { /* Un hash ajeno no impide consultar la ficha. */ }

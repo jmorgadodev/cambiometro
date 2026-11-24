@@ -3,9 +3,10 @@
  * Dataset de Autoridades Políticas de Chile (155 Diputados + 50 Senadores = 205 total, periodo 2026-2030).
  * Los registros de POLITICOS_SEED usan datos reales (ver ./politicos-source.ts: opendata.camara.cl, Wikipedia, bcn.cl).
  * La rama de probidad (scores, causas, auditorías) quedó pendiente: sin fuente pública verificada no se publican
- * cifras inventadas. Los RUT personales son identificadores públicos únicos (InfoProbidad, SERVEL, Transparencia
- * Activa los divulgan) y se publican tal cual cuando la fuente los entrega — son la llave del cruce con
- * funcionarios públicos.
+ * cifras inventadas. Los RUT/RUN personales NO se publican: se procesan sólo en el canal interno, hasheados con
+ * HMAC (FICHA_PROBIDAD_HMAC_SECRET, >= 32 caracteres) para deduplicación. La nómina parlamentaria no trae RUT,
+ * por eso el cruce con las 205 fichas se hace por nombre completo normalizado con unicidad (sin fuzzy ni
+ * apellidos compartidos). Ver `lib/ficha-probidad.ts` y `docs/matriz-rut.md`.
  *
  * Ordenado por rama de la web — cada dominio vive en su módulo:
  *   ./partidos           → Rama Partidos Políticos (PARTIDOS_SEED, Partido, logoParaPartido, PARTIDO_FALLBACK)

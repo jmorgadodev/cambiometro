@@ -41,14 +41,28 @@ describe("núcleo del lago de datos", () => {
     expect(gunzipSync(first.compressed).toString("utf8")).toBe('{"id":"a","nested":{"a":1}}\n{"id":"b","nested":{"a":2,"z":1}}\n');
   });
 
-  it("separa el HMAC interno y conserva el RUT personal como identificador público", () => {
+  it("Separa el HMAC interno y elimina el RUT/RUN personal de la proyección pública", () => {
     const protectedRecord = protectPersonalIdentifiers(
       { id: "persona-1", rut: "12.345.678-5", nombre: "Persona" },
       "secreto-de-prueba-con-32-caracteres",
     );
 
     expect(protectedRecord.internal.personalRutHmac).toMatch(/^[a-f0-9]{64}$/);
-    expect(protectedRecord.public).toEqual({ id: "persona-1", nombre: "Persona", rut: "12.345.678-5" });
+    expect(protectedRecord.public).toEqual({ id: "persona-1", nombre: "Persona" });
+    expect(JSON.stringify(protectedRecord.public)).not.toContain("12.345.678-5");
+  });
+
+  it("elimina todas las variantes de clave de RUN personal en cualquier profundidad", () => {
+    const publicRecord = protectPersonalIdentifiers({
+      run: "12.345.678-5",
+      datos: { rut_persona: "9.876.543-2", rut_juridico: "76.123.456-7", nombre: "Persona" },
+      participantes: [{ nombre: "Otra", rut: "11.222.333-4" }],
+    }, "secreto-de-prueba-con-32-caracteres").public;
+
+    expect(publicRecord).toEqual({
+      datos: { rut_juridico: "76.123.456-7", nombre: "Persona" },
+      participantes: [{ nombre: "Otra" }],
+    });
   });
 
   it("aplica los umbrales internos de almacenamiento R2", () => {

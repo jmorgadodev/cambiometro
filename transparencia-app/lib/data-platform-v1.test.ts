@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   getEntity,
+  listEntities,
   listRecords,
   listRelations,
   listSourceManifests,
 } from "./data-platform-v1";
-import { sanitizePublicPayload } from "./privacy";
+import { sanitizeForPublication } from "../scripts/etl/core.mjs";
 
 describe("plataforma canónica v1", () => {
   it("inventaría todas las fuentes comprometidas sin marcar como conectada una cobertura incompleta", () => {
@@ -66,10 +67,11 @@ describe("plataforma canónica v1", () => {
     expect(entity?.identifiers.some((identifier) => identifier.scheme === "camara-dipid")).toBe(true);
   });
 
-  it("conserva RUT personales (identificadores públicos únicos) y omite solo domicilios/cuentas", () => {
-    const sanitized = sanitizePublicPayload({
+  it("la proyección pública elimina RUT/RUN personales y conserva el RUT jurídico", () => {
+    const sanitized = sanitizeForPublication({
       nombre: "Persona de prueba",
       rut: "12.345.678-5",
+      run: "12.345.678-5",
       domicilio_particular: "Calle privada 123",
       empresa: {
         razon_social: "Proveedor SpA",
@@ -80,12 +82,15 @@ describe("plataforma canónica v1", () => {
 
     expect(sanitized).toEqual({
       nombre: "Persona de prueba",
-      rut: "12.345.678-5",
       empresa: {
         razon_social: "Proveedor SpA",
         rut_juridico: "76.123.456-7",
       },
-      participantes: [{ nombre: "Otra persona", rut_persona: "9.876.543-2" }],
+      participantes: [{ nombre: "Otra persona" }],
     });
+    // Ninguna entidad `person` de la plataforma expone un identifier de RUT.
+    const persons = listEntities({ kind: "person" }).data;
+    expect(persons.length).toBeGreaterThan(0);
+    expect(persons.every((person) => person.identifiers.every((identifier) => !/rut|run/i.test(identifier.scheme)))).toBe(true);
   });
 });
