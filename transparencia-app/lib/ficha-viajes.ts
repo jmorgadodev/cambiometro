@@ -6,10 +6,12 @@
  * - tipos separados: misión, viaje de transparencia, pasaje y otro desplazamiento;
  * - un pasaje nunca cuenta como misión y los duplicados se agrupan en una fila;
  * - la naturaleza del monto es homogénea (viático ≠ costo total ≠ pasaje);
- * - ausencia de monto nunca equivale a cero.
+ * - ausencia de monto nunca equivale a cero;
+ * - `url` apunta al registro específico o es null: nunca a "/fuentes/".
  *
- * No se calcula un total mezclado: `resumenViajes` devuelve montos por
- * naturaleza, recuentos por tipo/año/financiador y los registros sin monto.
+ * No se calcula un total mezclado: `resumenViajes` devuelve indicadores por
+ * grupo visual, montos por naturaleza, recuentos por tipo/año/financiador y
+ * los registros sin monto.
  */
 import fichaViajesSnapshot from "../data/ficha-viajes.json";
 
@@ -18,6 +20,18 @@ export type TipoViaje =
   | "viaje_transparencia_lobby"
   | "pasaje_aereo_nacional"
   | "otro_desplazamiento";
+
+/** Agrupación visual derivada de tipo + naturaleza del monto. */
+export type GrupoVisualViaje =
+  | "mision_internacional"
+  | "viaje_nacional"
+  | "pasaje_aereo"
+  | "viatico"
+  | "registro_lobby"
+  | "otro";
+
+/** Texto que debe mostrar la interfaz cuando la fuente no publica enlace directo. */
+export const SIN_ENLACE_DIRECTO = "Registro sin enlace directo";
 
 export type NaturalezaMonto =
   | "viatico"
@@ -44,7 +58,8 @@ export interface AtribucionViaje {
 export interface ProcedenciaViaje {
   fuente: string;
   idFuente: string;
-  url: string;
+  /** Enlace directo al registro de esa procedencia; null si la fuente no lo publica. */
+  url: string | null;
   duplicadoDe?: string | null;
 }
 
@@ -65,14 +80,19 @@ export interface ViajeRecord {
   matchNombre: string;
   clavePersona: string;
   nombre: string;
+  /** Fecha original publicada por la fuente: no se reescribe aunque sea inválida. */
   fecha: string;
+  /** Rango válido (días calendario cubiertos, inclusivo); null si falta alguna fecha. */
+  fechaSalida: string | null;
   fechaRegreso: string | null;
+  duracionDias: number | null;
   destinoOriginal: string | null;
   destinoNormalizado: string | null;
   precisionDestino: PrecisionDestino;
   motivoOriginal: string | null;
   motivoExplicado: string | null;
   tipo: TipoViaje;
+  grupoVisual: GrupoVisualViaje;
   naturalezaMonto: NaturalezaMonto;
   montoClp: number | null;
   montoEstado: EstadoMontoViaje;
@@ -81,7 +101,8 @@ export interface ViajeRecord {
   financiadorTipo: "fiscal" | "externo" | "no_informado";
   gestionInvitacion: string | null;
   periodo: string | null;
-  url: string;
+  /** Registro/documento específico; null cuando la fuente no publica enlace directo. */
+  url: string | null;
   atribucion: AtribucionViaje;
   unidadEjecutora?: number | null;
   /** Alias de compatibilidad con el panel publicado; espejo de destinoOriginal. */
@@ -126,8 +147,19 @@ export interface MontoPorNaturaleza {
 
 export interface ResumenViajes {
   count: number;
+  /** Indicadores no comparables entre sí: cuentan hechos distintos, no un total común. */
+  /** Misiones por grupo visual (un hecho deduplicado se cuenta una vez). */
+  misionesInternacionales: number;
+  /** Desplazamientos nacionales por grupo visual. */
+  viajesNacionales: number;
+  /** Montos de viático informados, incluso en misiones deduplicadas. */
+  viaticosInformados: number;
+  /** Pasajes registrados por la fuente, que no publica su valor. */
+  pasajesInformados: number;
+  registrosSinMontos: number;
   porTipo: Record<TipoViaje, number>;
   montosPorNaturaleza: Partial<Record<NaturalezaMonto, MontoPorNaturaleza>>;
+  /** Alias singular de compatibilidad con el panel ya publicado. */
   registrosSinMonto: number;
   porAnio: Record<string, number>;
   porFinanciador: Record<string, number>;
@@ -147,6 +179,9 @@ const TIPOS: TipoViaje[] = [
 ];
 const NATURALEZAS: NaturalezaMonto[] = [
   "viatico", "costo_total", "pasaje", "alojamiento", "otro", "no_informado",
+];
+const GRUPOS_VISUALES: GrupoVisualViaje[] = [
+  "mision_internacional", "viaje_nacional", "pasaje_aereo", "viatico", "registro_lobby", "otro",
 ];
 
 const snapshot = fichaViajesSnapshot as unknown as FichaViajesSnapshot;
@@ -171,13 +206,26 @@ export function viajesParaPolitico(nombreCompleto: string): ViajeRecord[] {
   return snapshot.records.filter((record) => record.matchNombre === clave);
 }
 
+/** Grupo visual del registro; si falta, se deriva de tipo + naturaleza del monto. */
+function grupoVisualDe(record: ViajeRecord): GrupoVisualViaje {
+  if (GRUPOS_VISUALES.includes(record?.grupoVisual)) return record.grupoVisual;
+  if (record?.tipo === "pasaje_aereo_nacional") return "pasaje_aereo";
+  if (record?.tipo === "mision_internacional") return "mision_internacional";
+  if (record?.tipo === "viaje_transparencia_lobby") {
+    return ["viatico", "no_informado"].includes(record?.naturalezaMonto) ? "viatico" : "registro_lobby";
+  }
+  if (record?.tipo === "otro_desplazamiento") return "viaje_nacional";
+  return "otro";
+}
+
 /**
  * Resumen sin total mezclado. Cada naturaleza se suma por separado y se
  * reporta cuántas filas aportaron monto; el resto se cuenta en
- * `registrosSinMonto`. Los campos heredados `totalPublicado`,
- * `montosCompletos` y `porFuente` son accesores no enumerables para no romper
- * el panel ya publicado: no representan una suma ni aparecen en la
- * serialización.
+ * `registrosSinMontos`. Los indicadores por grupo visual son recuentos de
+ * hechos distintos (misiones, viajes nacionales, viáticos informados y
+ * pasajes informados), no sumas comparables entre sí. Los campos heredados
+ * `totalPublicado`, `montosCompletos` y `porFuente` son accesores no
+ * enumerables para no romper el panel ya publicado.
  */
 export function resumenViajes(records: ViajeRecord[]): ResumenViajes {
   const filas = Array.isArray(records) ? records : [];
@@ -187,6 +235,10 @@ export function resumenViajes(records: ViajeRecord[]): ResumenViajes {
   const porFinanciador: Record<string, number> = {};
   const porFuente: Record<string, number> = {};
   let registrosSinMonto = 0;
+  let misionesInternacionales = 0;
+  let viajesNacionales = 0;
+  let viaticosInformados = 0;
+  let pasajesInformados = 0;
 
   for (const record of filas) {
     const tipo = TIPOS.includes(record?.tipo) ? record.tipo : "otro_desplazamiento";
@@ -194,10 +246,19 @@ export function resumenViajes(records: ViajeRecord[]): ResumenViajes {
     const fuente = String(record?.fuente ?? "desconocida");
     porFuente[fuente] = (porFuente[fuente] ?? 0) + 1;
 
+    const conMonto = typeof record?.montoClp === "number" && Number.isFinite(record.montoClp);
+    const grupoVisual = grupoVisualDe(record);
+    if (grupoVisual === "mision_internacional") misionesInternacionales += 1;
+    if (grupoVisual === "viaje_nacional") viajesNacionales += 1;
+    if (grupoVisual === "pasaje_aereo") pasajesInformados += 1;
+
     const naturaleza = NATURALEZAS.includes(record?.naturalezaMonto) ? record.naturalezaMonto : "no_informado";
+    // Un hecho deduplicado puede ser misión y viático a la vez: aquí se cuenta
+    // cada monto de viático informado, no sólo el grupo visual predominante.
+    if (naturaleza === "viatico" && conMonto) viaticosInformados += 1;
     const grupo = montosPorNaturaleza[naturaleza] ?? { total: null, registrosConMonto: 0 };
-    if (typeof record?.montoClp === "number" && Number.isFinite(record.montoClp)) {
-      grupo.total = (grupo.total ?? 0) + record.montoClp;
+    if (conMonto) {
+      grupo.total = (grupo.total ?? 0) + (record.montoClp as number);
       grupo.registrosConMonto += 1;
     } else {
       registrosSinMonto += 1;
@@ -213,6 +274,11 @@ export function resumenViajes(records: ViajeRecord[]): ResumenViajes {
 
   const base = {
     count: filas.length,
+    misionesInternacionales,
+    viajesNacionales,
+    viaticosInformados,
+    pasajesInformados,
+    registrosSinMontos: registrosSinMonto,
     porTipo,
     montosPorNaturaleza,
     registrosSinMonto,

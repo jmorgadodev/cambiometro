@@ -1,5 +1,5 @@
 /**
- * Asesorías externas del Senado (contratos e informes de actividades).
+ * Profesionales, contratos y documentos de asesoría externa del Senado.
  *
  * Fuentes oficiales:
  * - Portal informativo: senado.cl/transparencia/transparencia-activa/asesorias-externas
@@ -7,6 +7,8 @@
  * - Informes:  tramitacion.senado.cl ... ac=informeAsesoria&mo=transparencia&tipo=1&tipo_contratante=1
  *
  * Reglas:
+ * - Cada fila de contrato es un período de prestación (`registroTipo:
+ *   'contrato'`) de un profesional, no una "asesoría" ni un documento.
  * - Los informes y formularios son documentos del contrato, NO asesorías nuevas.
  * - La tabla de contratos no publica montos: `montoPublicado` queda null y
  *   `montoTipo` es 'no_informado'. Nunca se toma un pago mensual del PDF como
@@ -15,10 +17,15 @@
  *   de político individual.
  * - Un documento reservado se conserva con su causal publicada; no se intenta
  *   descargar. Un formulario público se mantiene aunque el respaldo esté reservado.
+ * - El contenido de contratos/formularios se intenta leer del documento real.
+ *   Los PDF escaneados sin capa de texto quedan `contenidoEstado:
+ *   'no_disponible'`; nunca se deduce materia o especialidad del nombre.
+ * - Ningún enlace publicado apunta a `/fuentes/`.
  * - 403/429 o desafío Cloudflare fallan con un código explícito de bloqueo.
  */
 
 import { createHash } from "node:crypto";
+import { inflateSync } from "fflate";
 import { externalText } from "../safe-text.mjs";
 
 export const SENADO_ASESORIAS_PORTAL_URL = "https://www.senado.cl/transparencia/transparencia-activa/asesorias-externas";
@@ -28,6 +35,10 @@ export const SENADO_INFORMES_URL = "https://tramitacion.senado.cl/appsenado/inde
 const TRAMITACION_ORIGIN = "https://tramitacion.senado.cl";
 const USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
 const TIMEOUT_MS = 30_000;
+export const CONTENIDO_RESUMEN_MAX = 420;
+export const CONTENIDO_ORIGINAL_MAX = 1200;
+const MAX_BYTES_DOCUMENTO = 25 * 1024 * 1024;
+const RUTA_FUENTES = /\/fuentes\//i;
 const JURIDICA = /\b(spa|s\.?a\.?|srl|ltda|limitada|eirl|sociedad|fundacion|fundación|empresa|consultores|consultoría|asociacion|asociación|corporacion|corporación|serviciosprofesionales)\b/i;
 
 /** NFD, sin tildes, minúsculas y espacios colapsados. */
@@ -84,11 +95,20 @@ export function estadoReservaDesde(texto, titulo = "") {
   return { estado: "reservado", causal: causal || null };
 }
 
+/** Los enlaces internos `/fuentes/` son referencias editoriales, no documentos públicos. */
+export function esUrlFuentes(url) {
+  try {
+    return RUTA_FUENTES.test(new URL(String(url ?? ""), TRAMITACION_ORIGIN).pathname);
+  } catch {
+    return RUTA_FUENTES.test(String(url ?? ""));
+  }
+}
+
 function urlAbsoluta(href, base = TRAMITACION_ORIGIN) {
   if (!href) return null;
   try {
     const url = new URL(href, base);
-    if (!/^https?:$/.test(url.protocol)) return null;
+    if (!/^https?:$/.test(url.protocol) || esUrlFuentes(url.toString())) return null;
     return url.toString();
   } catch {
     return null;
@@ -142,19 +162,45 @@ function resumenDocumentos(documentos) {
   return { estadoReserva: "no_disponible", causalReserva: null };
 }
 
+export function sinContenidoParaDocumento() {
+  return { contenidoEstado: "no_disponible", contenidoResumen: null, textoOriginal: null };
+}
+
 function documentoVacio() {
-  return { estado: "no_disponible", url: null, causal: null, cantidad: 0, ultimaFecha: null };
+  return {
+    estado: "no_disponible",
+    estadoPublicacion: "no_publicado",
+    url: null,
+    causal: null,
+    cantidad: 0,
+    ultimaFecha: null,
+    ...sinContenidoParaDocumento(),
+  };
 }
 
 function documentoPublico(url) {
-  return { estado: "publico", url, causal: null, cantidad: 1, ultimaFecha: null };
+  return {
+    estado: "publico",
+    estadoPublicacion: "publico",
+    url,
+    causal: null,
+    cantidad: 1,
+    ultimaFecha: null,
+    ...sinContenidoParaDocumento(),
+  };
 }
 
 /** Convierte un documento enlazado en la estructura canónica del registro. */
 function documentoDesdeEnlace(url, titulo = "") {
   if (!url) {
     const { estado, causal } = estadoReservaDesde(titulo, titulo);
-    return { ...documentoVacio(), estado, causal, cantidad: 1 };
+    return {
+      ...documentoVacio(),
+      estado,
+      estadoPublicacion: estado,
+      causal,
+      cantidad: 1,
+    };
   }
   return documentoPublico(url);
 }
@@ -196,6 +242,8 @@ export function parseContratosSenado(html, { url = SENADO_CONTRATOS_URL, ambito 
     registros.push({
       id: `senado-asesorias-${ambito}-${idContrato}`,
       fuente: "senado_contratos",
+      camara: "senado",
+      registroTipo: "contrato",
       politicoMatchNombre: ambito === "comite" ? null : normalizarMatchNombre(nombreDesdeSenado(politico)),
       asesorNombre: asesor,
       tipoPersona: tipoPersonaDesdeNombre(asesor),
@@ -212,6 +260,7 @@ export function parseContratosSenado(html, { url = SENADO_CONTRATOS_URL, ambito 
       ambito,
       enlaceOrigen: url,
       comiteNombre: ambito === "comite" ? politico : null,
+      descripcionActividad: null,
       documentos,
     });
   }
@@ -251,15 +300,19 @@ export function parseInformesSenado(html, { url = SENADO_INFORMES_URL, ambito = 
     vistos.add(id);
     documentos.push({
       id: `senado-documento-${id}`,
+      camara: "senado",
       ambito,
       politicoMatchNombre: ambito === "comite" ? null : normalizarMatchNombre(nombreDesdeSenado(politico)),
       asesorNombre: asesor,
       fecha: fecha || null,
       tipo,
       glosa,
+      descripcion: glosa,
       url: documentoUrl,
       estado,
+      estadoPublicacion: estado,
       causal,
+      ...sinContenidoParaDocumento(),
     });
   }
   return documentos;
@@ -286,12 +339,18 @@ function asignarDocumento(documentos, documento) {
   const conservarUrl = anterior.url && (documento.estado === "reservado" || !documento.url)
     ? anterior.url
     : documento.url ?? anterior.url;
+  const estado = anterior.estado === "reservado" || documento.estado === "reservado" ? "reservado" : "publico";
   documentos[documento.tipo] = {
-    estado: anterior.estado === "reservado" || documento.estado === "reservado" ? "reservado" : "publico",
+    ...anterior,
+    estado,
+    estadoPublicacion: estado === "reservado" ? "reservado" : conservarUrl ? "publico" : "no_publicado",
     url: conservarUrl ?? null,
     causal: [...new Set([anterior.causal, documento.causal].filter(Boolean))].join(" | ") || null,
     cantidad: (anterior.cantidad ?? 0) + 1,
     ultimaFecha: fecha > (anterior.ultimaFecha ?? "") ? fecha : anterior.ultimaFecha,
+    contenidoEstado: anterior.contenidoEstado ?? "no_disponible",
+    contenidoResumen: anterior.contenidoResumen ?? null,
+    textoOriginal: anterior.textoOriginal ?? null,
   };
 }
 
@@ -323,7 +382,15 @@ export function vincularDocumentosSenado(contratos, documentos) {
       formularioUrl: documentosFinales.formulario.url ?? null,
       informeUrl: documentosFinales.informe.url ?? null,
     };
-    return { ...contrato, ...enlaces, ...resumenDocumentos(documentosFinales) };
+    const descripcionFormulario = (documentos ?? []).find((documento) =>
+      documento.tipo === "formulario"
+      && claveDocumento(documento) === claveContrato(contrato))?.descripcion ?? null;
+    return {
+      ...contrato,
+      ...enlaces,
+      ...resumenDocumentos(documentosFinales),
+      descripcionActividad: descripcionFormulario,
+    };
   });
   return { registros, documentosSinContrato };
 }
@@ -385,4 +452,183 @@ export async function fetchAsesoriasSenado({ contratosUrl = SENADO_CONTRATOS_URL
   ]);
   const vinculadas = vincularDocumentosSenado(contratos.registros, informes.documentos);
   return { ...vinculadas, contratosUrl, informesUrl, ambito };
+}
+
+/* -------------------------------------------------------------------------- */
+/* Contenido real de contratos y formularios                                   */
+/* -------------------------------------------------------------------------- */
+
+const ENTIDADES_HTML = {
+  amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ",
+  aacute: "á", eacute: "é", iacute: "í", oacute: "ó", uacute: "ú",
+  ntilde: "ñ", Aacute: "Á", Eacute: "É", Iacute: "Í", Oacute: "Ó", Uacute: "Ú", Ntilde: "Ñ",
+};
+
+function decodificarEntidades(texto) {
+  return texto.replace(/&(#x[0-9a-f]+|#[0-9]+|[a-z]+);/gi, (todo, entidad) => {
+    if (entidad[0] === "#") {
+      const valor = /^#x/i.test(entidad)
+        ? parseInt(entidad.slice(2), 16)
+        : parseInt(entidad.slice(1), 10);
+      return Number.isFinite(valor) && valor > 0 && valor <= 0x10ffff ? String.fromCodePoint(valor) : todo;
+    }
+    return ENTIDADES_HTML[entidad.toLowerCase()] ?? todo;
+  });
+}
+
+/** Texto legible de un HTML: sin etiquetas ni scripts, nunca contenido inferido. */
+export function textoDesdeHtmlDocumento(html) {
+  return decodificarEntidades(String(html ?? "")
+    .replace(/<(script|style|noscript)\b[^>]*>[\s\S]*?<\/\1>/gi, " ")
+    .replace(/<[^>]+>/g, " "))
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** Recorte en palabra, con elipsis; no reescribe ni interpreta el texto original. */
+export function resumenDesdeTextoDocumento(texto, max = CONTENIDO_RESUMEN_MAX) {
+  const limpio = String(texto ?? "").replace(/\s+/g, " ").trim();
+  if (limpio.length <= max) return limpio;
+  const corte = limpio.slice(0, max);
+  const espacio = corte.lastIndexOf(" ");
+  return `${(espacio > max * 0.6 ? corte.slice(0, espacio) : corte).trimEnd()}…`;
+}
+
+function bytesDesdeLatin1(texto) {
+  const bytes = new Uint8Array(texto.length);
+  for (let indice = 0; indice < texto.length; indice += 1) {
+    bytes[indice] = texto.charCodeAt(indice) & 0xff;
+  }
+  return bytes;
+}
+
+/** Latin-1 byte a carácter sin la transliteración windows-1252 de TextDecoder. */
+function latin1DesdeBytes(bytes) {
+  let texto = "";
+  for (let indice = 0; indice < bytes.length; indice += 0x8000) {
+    texto += String.fromCharCode(...bytes.subarray(indice, indice + 0x8000));
+  }
+  return texto;
+}
+
+const OPERADORES_TEXTO_PDF = /\((?:\\.|[^\\()])*\)\s*(?:Tj|'|\")|\[(?:\s*\((?:\\.|[^\\()])*\)[\s\d.+-]*)*\]\s*TJ/g;
+
+function juntarOperadoresPdf(contenido, piezas) {
+  for (const operador of contenido.matchAll(OPERADORES_TEXTO_PDF)) {
+    for (const cadena of operador[0].matchAll(/\((?:\\.|[^\\()])*\)/g)) {
+      piezas.push(decodificarEntidades(cadena[0].slice(1, -1)
+        .replace(/\\([nrtbf()\\])/g, (_todo, letra) => ({ n: "\n", r: "\r", t: "\t", b: "\b", f: "\f" }[letra] ?? letra))
+        .replace(/\\([0-7]{1,3})/g, (_todo, octal) => String.fromCharCode(parseInt(octal, 8)))));
+    }
+    piezas.push(" ");
+  }
+}
+
+/** Muchos PDF chilenos incrustan el texto en UTF-8 dentro de `(...) Tj`. */
+function normalizarCodificacionTexto(texto) {
+  const utf8 = new TextDecoder("utf-8").decode(bytesDesdeLatin1(texto));
+  return utf8.includes("\uFFFD") ? texto : utf8;
+}
+
+/** Descarta flujos binarios (tipos de letra/imágenes) que parecen texto. */
+function esTextoPlausible(texto) {
+  if (!texto) return false;
+  const legibles = (texto.match(/[\p{L}\p{N}\s.,;:()/\-–$%'"°º&áéíóúñÁÉÍÓÚÑ]/gu) ?? []).length;
+  return legibles / texto.length >= 0.9;
+}
+
+/** Sólo capa de texto incrustada; un PDF escaneado devuelve cadena vacía. */
+export function textoDesdePdfDocumento(bytes) {
+  const crudo = latin1DesdeBytes(bytes);
+  if (!crudo.startsWith("%PDF")) return "";
+  const piezas = [];
+  for (const flujo of crudo.matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g)) {
+    let descomprimido;
+    try {
+      descomprimido = inflateSync(bytesDesdeLatin1(flujo[1]));
+    } catch {
+      continue;
+    }
+    const contenido = latin1DesdeBytes(descomprimido);
+    if (!/\bBT\b/.test(contenido) || !/\bET\b/.test(contenido)) continue;
+    const locales = [];
+    juntarOperadoresPdf(contenido, locales);
+    const texto = normalizarCodificacionTexto(locales.join("").replace(/\s+/g, " ").trim());
+    if (texto.length >= 30 && esTextoPlausible(texto)) piezas.push(texto);
+  }
+  return piezas.join(" ").replace(/\s+/g, " ").trim();
+}
+
+/** Extrae un resumen breve del documento real; sin texto legible no hay contenido. */
+export function contenidoDesdeBytes(bytes, contentType = "") {
+  const tipo = String(contentType ?? "").split(";")[0].trim().toLowerCase();
+  const cabecera = latin1DesdeBytes(bytes.subarray(0, 5));
+  const esPdf = tipo === "application/pdf" || cabecera.startsWith("%PDF");
+  let texto = "";
+  if (esPdf) {
+    texto = textoDesdePdfDocumento(bytes);
+  } else if (!tipo || /^(text\/|application\/(x-)?html|application\/json)/.test(tipo)) {
+    const charset = /charset\s*=\s*["']?([\w-]+)/i.exec(String(contentType ?? ""))?.[1] ?? "utf-8";
+    try {
+      texto = textoDesdeHtmlDocumento(new TextDecoder(charset).decode(bytes));
+    } catch {
+      texto = textoDesdeHtmlDocumento(new TextDecoder("utf-8").decode(bytes));
+    }
+  }
+  if (texto.length < 30) return sinContenidoParaDocumento();
+  return {
+    contenidoEstado: "disponible",
+    contenidoResumen: resumenDesdeTextoDocumento(texto),
+    textoOriginal: texto.slice(0, CONTENIDO_ORIGINAL_MAX)
+      + (texto.length > CONTENIDO_ORIGINAL_MAX ? "…" : ""),
+  };
+}
+
+/** 403, desafío, PDF sin capa de texto o enlace `/fuentes/`: contenido no disponible. */
+export async function fetchContenidoDocumentoSenado(url, { fetchImpl = fetch } = {}) {
+  if (!url || esUrlFuentes(url)) return sinContenidoParaDocumento();
+  try {
+    const response = await fetchImpl(url, {
+      headers: { "User-Agent": USER_AGENT, Accept: "application/pdf,text/html;q=0.9,*/*;q=0.5", "Accept-Language": "es-CL,es;q=0.9" },
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    if (!response.ok) return sinContenidoParaDocumento();
+    const anunciado = Number(response.headers?.get?.("content-length") ?? 0);
+    if (anunciado > MAX_BYTES_DOCUMENTO) return sinContenidoParaDocumento();
+    const contenido = new Uint8Array(await response.arrayBuffer());
+    if (contenido.length > MAX_BYTES_DOCUMENTO) return sinContenidoParaDocumento();
+    return contenidoDesdeBytes(contenido, response.headers?.get?.("content-type") ?? "");
+  } catch {
+    return sinContenidoParaDocumento();
+  }
+}
+
+/** Enriquece contratos y formularios con texto real. Nunca inventa materia. */
+export async function enriquecerContenidoSenado(registros, { fetchImpl = fetch, maxDocumentos = 60 } = {}) {
+  const contenidos = new Map();
+  for (const registro of registros ?? []) {
+    for (const tipo of ["contrato", "formulario"]) {
+      const documento = registro?.documentos?.[tipo];
+      if (documento?.estado === "publico" && documento.url && !esUrlFuentes(documento.url) && !contenidos.has(documento.url)) {
+        contenidos.set(documento.url, sinContenidoParaDocumento());
+      }
+    }
+  }
+  const urls = [...contenidos.keys()].slice(0, Math.max(0, maxDocumentos));
+  let disponibles = 0;
+  for (const url of urls) {
+    const contenido = await fetchContenidoDocumentoSenado(url, { fetchImpl });
+    contenidos.set(url, contenido);
+    if (contenido.contenidoEstado === "disponible") disponibles += 1;
+  }
+  const enriquecidos = (registros ?? []).map((registro) => ({
+    ...registro,
+    documentos: Object.fromEntries(Object.entries(registro?.documentos ?? {}).map(([tipo, documento]) => [
+      tipo,
+      documento && ["contrato", "formulario"].includes(tipo) && documento.url && contenidos.has(documento.url)
+        ? { ...documento, ...contenidos.get(documento.url) }
+        : documento,
+    ])),
+  }));
+  return { registros: enriquecidos, consultados: urls.length, disponibles };
 }

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   fichaViajesGeneradaEn,
   fuentesViajes,
+  SIN_ENLACE_DIRECTO,
   normalizarMatchNombre,
   resumenViajes,
   viajesParaPolitico,
@@ -17,13 +18,16 @@ const registro = (overrides: Partial<ViajeRecord> = {}): ViajeRecord => ({
   clavePersona: "juan perez",
   nombre: "Juan Pérez",
   fecha: "2026-05-12",
+  fechaSalida: null,
   fechaRegreso: null,
+  duracionDias: null,
   destinoOriginal: "Brasil",
   destinoNormalizado: "Brasil",
   precisionDestino: "pais",
   motivoOriginal: "Reunión",
   motivoExplicado: "Reunión",
   tipo: "mision_internacional",
+  grupoVisual: "mision_internacional",
   naturalezaMonto: "costo_total",
   montoClp: 1000,
   montoEstado: "informado",
@@ -58,8 +62,16 @@ describe("ficha de viajes publicada", () => {
     expect(viajes.every((viaje) => viaje.fuente === "senado_pasajes")).toBe(true);
     expect(viajes.every((viaje) => viaje.tipo === "pasaje_aereo_nacional")).toBe(true);
     expect(viajes.every((viaje) => viaje.montoClp === null && viaje.montoEstado === "no_disponible")).toBe(true);
+    expect(viajes.every((viaje) => typeof viaje.url === "string" && viaje.url.includes("filters%5Bid%5D"))).toBe(true);
+    expect(viajes.every((viaje) => viaje.grupoVisual === "pasaje_aereo")).toBe(true);
+    expect(viajes.every((viaje) => viaje.duracionDias === null)).toBe(true);
     expect(viajesParaPolitico("Nombre Que No Existe En El Snapshot")).toEqual([]);
     expect(viajesParaPolitico("   ")).toEqual([]);
+  });
+
+  it("expone el texto para registros sin enlace directo, nunca /fuentes/", () => {
+    expect(SIN_ENLACE_DIRECTO).toBe("Registro sin enlace directo");
+    expect(fuentesViajes.every((fuente) => !fuente.url.includes("/fuentes/"))).toBe(true);
   });
 
   it("nunca expone campos internos de la fuente del Senado", () => {
@@ -76,21 +88,29 @@ describe("resumenViajes", () => {
       registro({ montoClp: 1000 }),
       registro({
         id: "senado-viaticos-2", fuente: "senado_viaticos", tipo: "viaje_transparencia_lobby",
+        grupoVisual: "viatico",
         naturalezaMonto: "viatico", montoClp: 2000, montoEstado: "informado",
       }),
       registro({
         id: "senado-viaticos-3", fuente: "senado_viaticos", tipo: "viaje_transparencia_lobby",
+        grupoVisual: "viatico",
         naturalezaMonto: "viatico", montoClp: 500, montoEstado: "informado",
         periodo: "2025-02", financiador: "Fundación Privada",
       }),
       registro({
         id: "senado-pasajes-4", fuente: "senado_pasajes", tipo: "pasaje_aereo_nacional",
+        grupoVisual: "pasaje_aereo",
         naturalezaMonto: "pasaje", montoClp: null, montoEstado: "no_disponible",
       }),
       registro({ id: "camara-viajes-5", fuente: "camara_viajes", montoClp: null, montoEstado: "no_publicado" }),
     ]);
 
     expect(resumen.count).toBe(5);
+    expect(resumen.misionesInternacionales).toBe(2);
+    expect(resumen.viajesNacionales).toBe(0);
+    expect(resumen.viaticosInformados).toBe(2);
+    expect(resumen.pasajesInformados).toBe(1);
+    expect(resumen.registrosSinMontos).toBe(2);
     expect(resumen.porTipo).toEqual({
       mision_internacional: 2,
       viaje_transparencia_lobby: 2,

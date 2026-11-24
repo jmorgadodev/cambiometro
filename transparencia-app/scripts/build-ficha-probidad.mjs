@@ -13,6 +13,9 @@
  *    oficial, incluidas las del cónyuge, sin mezclar titulares;
  *  - RUN, domicilio, placa patente, números de inscripción, nombres de
  *    familiares/cónyuge, tutelas y notas libres NO se publican;
+ *  - `Otros_Antecedentes` se publica sólo como texto saneado: RUT, roles,
+ *    patentes, direcciones y nombres de familiares se reemplazan por marcas
+ *    explícitas y se marca `requiereRevision` cuando hay dato sensible;
  *  - RESERVADO/- se convierten en `null` con estado `reservado`/
  *    `no_publicado`; la ausencia nunca se convierte en cero;
  *  - todo monto declara su `tipoMonto`; no se calcula patrimonio neto.
@@ -85,11 +88,15 @@ function estadoAusencia(valor) {
 function campo(value, stats, { missing = "sin_informacion_declarada", allow = null } = {}) {
   const text = cleanText(value);
   if (text === null) return { valor: null, estado: missing };
-  const estado = estadoAusencia(text);
+  // Ningún texto público puede conservar un RUT, venga de la categoría que venga.
+  const saneado = text.replace(new RegExp(RUT_PATTERN.source, "g"), "[RUT RESERVADO]");
+  if (saneado !== text) stats.reservadoFieldsCount += 1;
+  const textoSanitizado = saneado || text;
+  const estado = estadoAusencia(textoSanitizado);
   if (estado === "reservado") stats.reservadoFieldsCount += 1;
   if (estado !== null) return { valor: null, estado };
-  if (allow && !allow.test(text)) return { valor: null, estado: "no_disponible" };
-  return { valor: text, estado: null };
+  if (allow && !allow.test(textoSanitizado)) return { valor: null, estado: "no_disponible" };
+  return { valor: textoSanitizado, estado: null };
 }
 
 const INSTITUCIONAL = /\b(S\.?A\.?|LTDA|SPA|EIRL|E\.I\.R\.L|UNIVERSIDAD|INSTITUTO|COLEGIO|SENADO|CAMARA|CÁMARA|MUNICIPALIDAD|GOBIERNO|MINISTERIO|SERVICIO|SERVICIOS|CONSEJO|FUNDACION|FUNDACIÓN|ASOCIACION|ASOCIACIÓN|BANCO|EMPRESA|CORPORACION|CORPORACIÓN|SOCIEDAD|CLUB|PARTIDO|DIRECCION|DIRECCIÓN|OFICINA|HOSPITAL|CLINICA|CLÍNICA|ESCUELA|ACADEMIA|COMITE|COMITÉ|CONSORCIO|COOPERATIVA|COOPEUCH|FINTUAL|FORUM|NOTARIA|NOTARÍA)\b/i;
@@ -111,6 +118,78 @@ function publicarEntidad(campoEntidad, stats) {
     return { valor: null, estado: "reservado" };
   }
   return campoEntidad;
+}
+
+/** Identificadores personales que nunca deben llegar al texto publicado. */
+const RUT_PATTERN = /\b\d{1,3}(?:\.\d{3}){2}-[\dkK]\b|\b\d{7,8}-[\dkK]\b/g;
+const ROL_PATTERN = /\bROL\b[\s:]*(?:N[°ºo]\s*)?\d[\d.\-\s]{2,20}\b/gi;
+const PATENTE_PATTERN = /\b[A-Z]{2,3}[- ]?\d{3,4}\b|\b[A-Z]{2,4}[- ]\d{2,4}\b/g;
+const DIRECCION_PATTERN = /\b(?:AVENIDA|AV\.?|CALLE|PASEAJE|PJE\.?|ALAMEDA|BOULEVARD|BLVD\.?|DIAGONAL|CAMINO|CARRETERA|V[IÍ]A)\s+[^,.;\n]{2,60}/gi;
+const NUMERO_DOMICILIO_PATTERN = /\bN[°ºo]\s*\.?\s*\d{1,5}\b/gi;
+const LUGAR_RESIDENCIAL_PATTERN = /\b(?:LO|LOS|LAS|LA)\s+[A-ZÁÉÍÓÚÑ][\wÁÉÍÓÚÑ'-]*\b/g;
+const RESIDENCIAL_PATTERN = /\b(?:INMUEBLE|DOMICILIO|DIRECCI[ÓO]N|CASA|DEPARTAMENTO|RESIDENCIA|PROPIEDAD)\b/i;
+const DATO_SENSIBLE_PATTERN = /\b(?:RUT|C[ÉE]DULA|INVALIDEZ|AUTISTA|ENFERMEDAD|DIAGN[ÓO]STICO|SALUD|HIJ[OA]S?|C[ÓO]NYUGE|PARIENTES?|CU[ÑN]AD[OA]|DOMICILIO|DIRECCI[ÓO]N|AVENIDA|CALLE|ROL|PPU|PATENTE|INSCRIPCION|INSCRIPCI[ÓO]N|NACIMIENTO|EDAD)\b/i;
+
+function regexNombre(nombre, flags) {
+  const escapado = String(nombre).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`\\b${escapado}\\b`, flags);
+}
+
+/** Nombres del declarante vinculados que pueden aparecer en notas libres. */
+function nombresReservados(raw) {
+  const nombres = new Set();
+  const agregar = (persona) => {
+    if (!persona || typeof persona !== "object") return;
+    for (const clave of ["nombre", "Apellido_Paterno", "Apellido_Materno"]) {
+      const valor = cleanText(persona[clave]);
+      if (valor && !/^RESERVADO$/i.test(valor) && valor.length >= 3) nombres.add(valor);
+    }
+  };
+  agregar(raw.Datos_del_Declarante);
+  agregar(raw.Datos_del_Conyuge);
+  for (const pariente of asArray(raw.Datos_Parientes)) agregar(pariente);
+  for (const persona of asArray(raw.Datos_Personas_Tutela_Curatela)) agregar(persona);
+  return [...nombres].sort((a, b) => b.length - a.length);
+}
+
+/**
+ * Publica una nota libre sin RUT, direcciones residenciales, roles, patentes
+ * ni nombres de familiares. La ausencia se conserva con estado explícito.
+ */
+function projectOtrosAntecedentes(raw, stats) {
+  const items = asArray(raw.Otros_Antecedentes);
+  if (items.length === 0) return [{ descripcion: null, estado: "sin_informacion_declarada", requiereRevision: false }];
+  const nombres = nombresReservados(raw);
+  return items.map((item) => {
+    const original = cleanText(item.Descripcion ?? item);
+    const base = campo(item.Descripcion ?? item, stats);
+    if (base.valor === null) return { descripcion: null, estado: base.estado, requiereRevision: false };
+    const sensible = DATO_SENSIBLE_PATTERN.test(original ?? "")
+      || nombres.some((nombre) => regexNombre(nombre, "i").test(original ?? ""));
+    let texto = original
+      .replace(RUT_PATTERN, "[RUT RESERVADO]")
+      .replace(ROL_PATTERN, "[ROL RESERVADO]")
+      .replace(PATENTE_PATTERN, "[PATENTE RESERVADA]")
+      .replace(DIRECCION_PATTERN, "[DIRECCION RESERVADA]")
+      .replace(/\bDOMICILIO\b/gi, "[DIRECCION RESERVADA]");
+    if (RESIDENCIAL_PATTERN.test(original)) {
+      texto = texto
+        .replace(LUGAR_RESIDENCIAL_PATTERN, "[DIRECCION RESERVADA]")
+        .replace(NUMERO_DOMICILIO_PATTERN, "[NUMERO RESERVADO]");
+    }
+    for (const nombre of nombres) {
+      texto = texto.replace(regexNombre(nombre, "gi"), "[NOMBRE RESERVADO]");
+    }
+    texto = cleanText(texto);
+    if (texto === null) return { descripcion: null, estado: "reservado", requiereRevision: true };
+    const redactado = texto !== original;
+    if (redactado) stats.reservadoFieldsCount += 1;
+    return {
+      descripcion: texto,
+      estado: redactado ? "reservado" : null,
+      requiereRevision: sensible || redactado,
+    };
+  });
 }
 
 function parseNumber(text) {
@@ -266,6 +345,7 @@ function projectInmuebles(items, titular, stats, extranjero) {
       avaluoFiscal: monto(avaluo, stats, extranjero ? "valor_declarado" : "avaluo_fiscal", {
         moneda: extranjero ? item.Tipo_Moneda : null,
       }),
+      fechaAdquisicion: isoDate(item.Fecha_Adquisicion, stats),
       porcentaje: campoNumero(item.Porcentaje, stats),
       anio: campoNumero(item.Annio, stats),
       formaPropiedad: campo(item.Forma_Propiedad, stats),
@@ -285,6 +365,7 @@ function projectVehiculos(items, titular, stats) {
     modelo: campo(item.Modelo, stats),
     anio: campoNumero(item.Annio_Fabricacion, stats),
     avaluoFiscal: monto(item.Avaluo_Fiscal, stats, "avaluo_fiscal"),
+    fechaAdquisicion: isoDate(item.Fecha_Adquisicion, stats),
     porcentaje: campoNumero(item.Porcentaje, stats),
     gravamenes: campo(item.Gravamenes, stats, { missing: "no_aplica" }),
   }));
@@ -552,6 +633,17 @@ function projectDeudas(pasivos, titular, stats) {
   }));
 }
 
+/** Deudas por pensión de alimentos: campo público separado de `Individualiza_Deudas`. */
+function projectDeudasPensionAlimentos(pasivos, titular, stats) {
+  return asArray(pasivos?.Deudas_Pension_Alimentos).map((deuda) => ({
+    clave: clave("deuda_pension_alimentos", titular, cleanText(deuda.Monto_Total_Adeudado_Pesos), cleanText(deuda.Ins_Reg_Deudores)),
+    titular,
+    categoria: "deudas_pension_alimentos",
+    montoTotal: monto(deuda.Monto_Total_Adeudado_Pesos, stats, "monto_adeudado"),
+    inscritoRegistroDeudores: campo(deuda.Ins_Reg_Deudores, stats, { missing: "no_aplica" }),
+  }));
+}
+
 function projectParientes(raw) {
   const parientes = asArray(raw.Datos_Parientes);
   const porParentesco = {};
@@ -613,6 +705,7 @@ function projectRecord(row, stats) {
     anio: Number(fechaDeclaracion.valor.slice(0, 4)),
     periodo: campoNumero(raw.Periodo, stats, "no_aplica"),
     tipoDeclaracion: campo(raw.Tipo_Declaracion, stats),
+    fechaAsuncion: isoDate(entity.Fecha_Asuncion_Cargo ?? entity.Fecha_Asuncion, stats, "no_aplica"),
     cargo: campo(entity.Cargo_Funcion, stats),
     organismo: campo(entity.Servicio_Entidad, stats),
     profesion: campo(declarant.Profesion_Oficio, stats),
@@ -627,6 +720,10 @@ function projectRecord(row, stats) {
         missing: "no_aplica",
       }),
       deudas,
+      deudasPensionAlimentos: [
+        ...projectDeudasPensionAlimentos(pasivos, "declarante", stats),
+        ...projectDeudasPensionAlimentos(patrimonioConyuge.Pasivos, "conyuge", stats),
+      ],
     },
     actividades,
     conyuge: {
@@ -635,6 +732,7 @@ function projectRecord(row, stats) {
       bienesDeclarados: /^true$/i.test(declaraBienesConyuge ?? ""),
       bienesEstado: declaraBienesConyuge === null ? "sin_informacion_declarada" : null,
     },
+    otrosAntecedentes: projectOtrosAntecedentes(raw, stats),
     parientes: projectParientes(raw),
     reservadoFieldsCount: stats.reservadoFieldsCount,
   };
@@ -701,6 +799,8 @@ const uris = new Set(records.map((record) => record.uri));
 if (uris.size !== records.length) throw new Error("DUPLICATE_URI_DECLARACION");
 
 const serialized = `${JSON.stringify(records, null, 2)}\n`;
+const rutFugado = new RegExp(RUT_PATTERN.source, "g").exec(serialized);
+if (rutFugado) throw new Error(`RUT_IN_PUBLIC_DATASET: ${JSON.stringify(serialized.slice(Math.max(0, rutFugado.index - 180), rutFugado.index + 180))}`);
 mkdirSync(dirname(output), { recursive: true });
 writeFileSync(output, serialized, "utf8");
 

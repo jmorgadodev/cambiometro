@@ -56,6 +56,7 @@ export interface InmuebleDeclarado extends ItemDeclarado {
   pais: CampoDeclarado<string>;
   ciudad: CampoDeclarado<string>;
   avaluoFiscal: MontoDeclarado;
+  fechaAdquisicion: CampoDeclarado<string>;
   porcentaje: CampoDeclarado<number>;
   anio: CampoDeclarado<number>;
   formaPropiedad: CampoDeclarado<string>;
@@ -68,6 +69,7 @@ export interface VehiculoDeclarado extends ItemDeclarado {
   modelo: CampoDeclarado<string>;
   anio: CampoDeclarado<number>;
   avaluoFiscal: MontoDeclarado;
+  fechaAdquisicion: CampoDeclarado<string>;
   porcentaje: CampoDeclarado<number>;
   gravamenes: CampoDeclarado<string>;
 }
@@ -153,6 +155,19 @@ export interface DeudaDeclarada extends ItemDeclarado {
   monto: MontoDeclarado;
 }
 
+/** Deuda por pensión de alimentos, publicada en su propia categoría oficial. */
+export interface DeudaPensionAlimentosDeclarada extends ItemDeclarado {
+  montoTotal: MontoDeclarado;
+  inscritoRegistroDeudores: CampoDeclarado<string>;
+}
+
+/** Nota libre saneada: nunca conserva RUT, direcciones ni nombres de familiares. */
+export interface AntecedenteDeclarado {
+  descripcion: string | null;
+  estado: EstadoCampo | null;
+  requiereRevision: boolean;
+}
+
 export interface ActividadDeclarada {
   clave: string;
   titular: Titular;
@@ -195,6 +210,7 @@ export interface PasivosDeclarados {
   /** Global declarado para los bienes del cónyuge, si existe. */
   montoGlobalConyuge: MontoDeclarado;
   deudas: DeudaDeclarada[];
+  deudasPensionAlimentos: DeudaPensionAlimentosDeclarada[];
 }
 
 export interface DeclaracionProbidad {
@@ -210,6 +226,8 @@ export interface DeclaracionProbidad {
   anio: number;
   periodo: CampoDeclarado<number>;
   tipoDeclaracion: CampoDeclarado<string>;
+  /** `Fecha_Asuncion_Cargo` de `Datos_Entidad_Por_La_Que_Declara`. */
+  fechaAsuncion: CampoDeclarado<string>;
   cargo: CampoDeclarado<string>;
   organismo: CampoDeclarado<string>;
   profesion: CampoDeclarado<string>;
@@ -225,6 +243,8 @@ export interface DeclaracionProbidad {
     bienesDeclarados: boolean;
     bienesEstado: EstadoCampo | null;
   };
+  /** Notas libres saneadas; la categoría existe aunque no haya antecedentes. */
+  otrosAntecedentes: AntecedenteDeclarado[];
   /** Sólo conteos por parentesco: nunca nombres ni RUN. */
   parientes: { total: number; porParentesco: Record<string, number> };
   reservadoFieldsCount: number;
@@ -686,4 +706,152 @@ export function compararDeclaraciones(
     noInferirTransacciones: true,
     nota: "Sólo se describen diferencias entre lo declarado en cada fecha; no se infieren operaciones sobre los bienes.",
   };
+}
+
+/** Categorías publicadas, en orden estable, para detectar las que están vacías. */
+const CATEGORIAS_INFORMACION = [
+  "bienesInmueblesChile",
+  "bienesInmueblesExtranjero",
+  "otrosBienesMueblesRegistrables",
+  "otrosBienesMueblesNoRegistrables",
+  "vehiculosMotorizados",
+  "navesArtefactosNavales",
+  "derechosAccionesChile",
+  "derechosAccionesExtranjero",
+  "valoresTransablesChile",
+  "valoresTransablesExtranjero",
+  "cuentasAhorro",
+  "ahorroPrevisionalVoluntario",
+  "depositosPlazo",
+  "seguros",
+  "contratosAdministracionValores",
+  "derechosAprovechamientoAguas",
+  "concesiones",
+  "mandatos",
+  "otrasFuentesConflictoIntereses",
+  "deudas",
+  "deudasPensionAlimentos",
+  "actividades",
+  "otrosAntecedentes",
+] as const;
+
+/**
+ * Categorías sin registros publicados. Una categoría vacía se marca con
+ * estado en el dataset; nunca se elimina ni se completa por suposición.
+ * El `titular` opcional permite el mismo análisis por declarante o cónyuge.
+ */
+export function categoriasSinInformacion(
+  declaracion: DeclaracionProbidad | null,
+  titular: Titular | null = null,
+): string[] {
+  if (!declaracion) return [...CATEGORIAS_INFORMACION];
+  const activos = declaracion.activos ?? ({} as ActivosDeclarados);
+  const porCategoria: Record<string, Array<{ titular?: Titular }>> = {
+    bienesInmueblesChile: activos.bienesInmueblesChile ?? [],
+    bienesInmueblesExtranjero: activos.bienesInmueblesExtranjero ?? [],
+    otrosBienesMueblesRegistrables: activos.otrosBienesMueblesRegistrables ?? [],
+    otrosBienesMueblesNoRegistrables: activos.otrosBienesMueblesNoRegistrables ?? [],
+    vehiculosMotorizados: activos.vehiculosMotorizados ?? [],
+    navesArtefactosNavales: activos.navesArtefactosNavales ?? [],
+    derechosAccionesChile: activos.derechosAccionesChile ?? [],
+    derechosAccionesExtranjero: activos.derechosAccionesExtranjero ?? [],
+    valoresTransablesChile: activos.valoresTransablesChile ?? [],
+    valoresTransablesExtranjero: activos.valoresTransablesExtranjero ?? [],
+    cuentasAhorro: activos.cuentasAhorro ?? [],
+    ahorroPrevisionalVoluntario: activos.ahorroPrevisionalVoluntario ?? [],
+    depositosPlazo: activos.depositosPlazo ?? [],
+    seguros: activos.seguros ?? [],
+    contratosAdministracionValores: activos.contratosAdministracionValores ?? [],
+    derechosAprovechamientoAguas: activos.derechosAprovechamientoAguas ?? [],
+    concesiones: activos.concesiones ?? [],
+    mandatos: activos.mandatos ?? [],
+    otrasFuentesConflictoIntereses: activos.otrasFuentesConflictoIntereses ?? [],
+    deudas: declaracion.pasivos?.deudas ?? [],
+    deudasPensionAlimentos: declaracion.pasivos?.deudasPensionAlimentos ?? [],
+    actividades: declaracion.actividades ?? [],
+    otrosAntecedentes: [],
+  };
+  const antecedentes = (declaracion.otrosAntecedentes ?? []).filter((item) => item.descripcion !== null);
+  return CATEGORIAS_INFORMACION.filter((categoria) => {
+    if (categoria === "otrosAntecedentes") return antecedentes.length === 0;
+    const items = porCategoria[categoria] ?? [];
+    return titular === null
+      ? items.length === 0
+      : items.every((item) => item.titular !== titular);
+  });
+}
+
+/** Correspondencia de rutas del dataset con los nombres de campos oficiales. */
+const CAMPO_ORIGINAL: Record<string, string> = {
+  activos: "",
+  pasivos: "",
+  inmueblesChile: "Bienes_Inmuebles_Situados_En_Chile",
+  inmueblesExtranjero: "Bienes_Inmuebles_Situados_En_Extranjero",
+  vehiculos: "Vehiculos_Motorizados",
+  naves: "Naves_Artefactos_Navales",
+  sociedadesChile: "Derechos_Acciones_Chile",
+  sociedadesExtranjero: "Derechos_Acciones_Extranjero",
+  derechosAgua: "Derecho_Aprovechamiento_De_Aguas",
+  bienesInmueblesChile: "Bienes_Inmuebles_Situados_En_Chile",
+  bienesInmueblesExtranjero: "Bienes_Inmuebles_Situados_En_Extranjero",
+  otrosBienesMueblesRegistrables: "Otros_Bienes_Muebles",
+  otrosBienesMueblesNoRegistrables: "Otros_Bienes",
+  vehiculosMotorizados: "Vehiculos_Motorizados",
+  navesArtefactosNavales: "Naves_Artefactos_Navales",
+  derechosAccionesChile: "Derechos_Acciones_Chile",
+  derechosAccionesExtranjero: "Derechos_Acciones_Extranjero",
+  valoresTransablesChile: "Instrumentos_Valor_TransableChile",
+  valoresTransablesExtranjero: "Instrumentos_Valor_TransableExtranjero",
+  cuentasAhorro: "Instrumentos_Valor_TransableChile[].Titulo_Documento",
+  ahorroPrevisionalVoluntario: "Instrumentos_Valor_TransableChile[].Titulo_Documento",
+  depositosPlazo: "Instrumentos_Valor_TransableChile[].Titulo_Documento",
+  seguros: "Instrumentos_Valor_TransableChile[].Titulo_Documento",
+  contratosAdministracionValores: "Contratos",
+  derechosAprovechamientoAguas: "Derecho_Aprovechamiento_De_Aguas",
+  concesiones: "Concesiones",
+  mandatos: "Contratos",
+  otrasFuentesConflictoIntereses: "Otras_Fuentes",
+  actividades: "Actividades_Profesionales",
+  deudas: "Individualiza_Deudas",
+  deudasPensionAlimentos: "Deudas_Pension_Alimentos",
+  otrosAntecedentes: "Otros_Antecedentes",
+  montoGlobal: "Monto_Global_Pesos",
+  montoGlobalConyuge: "Monto_Global_Pesos",
+  avaluoFiscal: "Avaluo_Fiscal",
+  fechaAdquisicion: "Fecha_Adquisicion",
+  fechaAsuncion: "Datos_Entidad_Por_La_Que_Declara.Fecha_Asuncion_Cargo",
+  fechaInicio: "Fecha_Inicio",
+  fechaTermino: "Fecha_Termino",
+  tipo: "Tipo",
+  rubro: "Rubro",
+  entidad: "Nombre_Razon_Social",
+  categoria: "",
+  titular: "",
+  clave: "",
+  estado: "",
+  valor: "",
+  descripcion: "Descripcion",
+};
+
+/**
+ * Traduce una ruta del dataset a la ruta del JSON oficial (`jsonCargado`)
+ * correspondiente, para que cada frase de la lectura pueda citar su fuente.
+ */
+export function campoOriginal(ruta: string): string {
+  const partes = String(ruta ?? "").split(".").filter(Boolean);
+  const resultado: string[] = [];
+  let anterior = "";
+  for (const parte of partes) {
+    const base = parte.replace(/\[\d+\]$/, "");
+    const indice = parte.slice(base.length);
+    const contextual: Record<string, string> = /deudas|deudasPensionAlimentos/.test(anterior)
+      ? { tipo: "Tipo_Obligacion_Deuda", monto: "Monto_Adeudado_Pesos", acreedor: "Nombre_Razon_Social_Acreedor" }
+      : /actividades/.test(anterior)
+        ? { tipo: "Tipo_Actividad", entidad: "Nombre_Razon_Social", fechaInicio: "Fecha_Inicio", fechaTermino: "Fecha_Termino" }
+        : {};
+    const nombre = contextual[base] ?? CAMPO_ORIGINAL[base] ?? base;
+    if (nombre) resultado.push(`${nombre}${indice}`);
+    anterior = base;
+  }
+  return resultado.join(".");
 }

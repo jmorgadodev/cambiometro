@@ -100,8 +100,8 @@ describe("paneles de patrimonio, viajes y asesorías de la ficha", () => {
     expect(viajes).toContain("No disponible en la fuente");
     expect(viajes).toContain("Procedencias");
     expect(viajes).toContain("2026");
-    expect(viajes).toContain("Pasaje aéreo nacional");
-    expect(viajes).toContain("fuente bloqueada");
+    expect(viajes).toContain("Pasajes aéreos");
+    expect(viajes).not.toContain("fuente bloqueada");
     expect(viajes).not.toContain("totalPublicado");
     expect(viajes).not.toContain("montosCompletos");
     expect(viajesComp).not.toContain("totalPublicado");
@@ -114,21 +114,17 @@ describe("paneles de patrimonio, viajes y asesorías de la ficha", () => {
   it("presenta asesorías por asesor, separa comités y no cuenta documentos", () => {
     expect(asesoriasParaPolitico("Sergio Bobadilla Muñoz").length).toBeGreaterThan(0);
     expect(asesorias).toContain("Asesorías externas declaradas");
-    expect(asesorias).toContain("Asesores únicos");
-    expect(asesorias).toContain("Asesorías registradas");
+    expect(asesorias).toContain("Profesionales y entidades identificadas");
+    expect(asesorias).toContain("Períodos de prestación registrados");
     expect(asesorias).toContain("Informes disponibles");
     expect(asesorias).toContain("Informes reservados");
-    expect(asesorias).toContain("Registros sin documentos");
-    expect(asesorias).toContain("Monto del período por tipo");
+    expect(asesorias).toContain("Documento no disponible en el registro consultado");
     expect(asesorias).toContain("Todos los meses");
     expect(asesorias).toContain("Todos los tipos de proveedor");
-    expect(asesorias).toContain("Contrato:");
-    expect(asesorias).toContain("Formulario:");
-    expect(asesorias).toContain("Informe:");
-    expect(asesoriasComp).toContain("Asesorías individuales");
-    expect(asesoriasComp).toContain("Asesorías de comités");
-    expect(asesoriasComp).toContain("no asesorías nuevas");
-    expect(asesoriasComp).toContain("fuente bloqueada");
+    expect(asesorias).toContain("Actividades por período");
+    expect(asesorias).not.toContain("Fuentes y alcance");
+    expect(asesoriasComp).not.toContain('href="/fuentes/');
+    expect(asesoriasComp).toMatch(/no una\s+asesoría nueva/);
   });
 
   it("usa selectores CSS puros con prefijo local y sin mayúsculas artificiales", () => {

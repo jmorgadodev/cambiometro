@@ -1,12 +1,16 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ESTADO_MONTO,
+  GRUPO_VISUAL,
   NATURALEZA_MONTO,
   SENADO_VIATICOS_URL,
   TIPO_VIAJE,
   assertSinCamposInternos,
   clavePersona,
+  datosCronologicos,
   deduplicarRegistros,
+  fechaCompletaValida,
+  grupoVisualViaje,
   fetchMisionesSenado,
   fetchPasajesSenado,
   fetchViaticosSenado,
@@ -17,6 +21,8 @@ import {
   normalizarPasajeSenado,
   parseMontoSenado,
   parseTablaViaticosSenado,
+  urlFichaApiSenado,
+  urlFichaTramitacionSenado,
 } from "./senado-viajes.mjs";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -134,6 +140,35 @@ describe("normalización del Senado", () => {
     expect(generico.motivoExplicado).not.toBe(generico.motivoOriginal);
   });
 
+  it("sólo construye un rango cronológico cuando ambas fechas son válidas y ordenadas", () => {
+    expect(fechaCompletaValida("2026-02-30")).toBeNull();
+    expect(fechaCompletaValida("3013-10-30")).toBeNull();
+    expect(datosCronologicos({ fecha: "2026-05-07", fechaRegreso: "2026-05-08" })).toEqual({
+      fechaSalida: "2026-05-07", fechaRegreso: "2026-05-08", duracionDias: 2,
+    });
+    expect(datosCronologicos({ fecha: "2026-05-08", fechaRegreso: "2026-05-07" })).toEqual({
+      fechaSalida: null, fechaRegreso: null, duracionDias: null,
+    });
+    expect(datosCronologicos({ fecha: "3013-10-30", fechaRegreso: "3013-11-03" })).toEqual({
+      fechaSalida: null, fechaRegreso: null, duracionDias: null,
+    });
+    expect(datosCronologicos({ fecha: "2026-05-07", fechaRegreso: null })).toEqual({
+      fechaSalida: null, fechaRegreso: null, duracionDias: null,
+    });
+  });
+
+  it("deriva el grupo visual sin mezclar pasajes, viáticos y misiones", () => {
+    expect(grupoVisualViaje({ tipo: TIPO_VIAJE.PASAJE_AEREO_NACIONAL })).toBe(GRUPO_VISUAL.PASAJE_AEREO);
+    expect(grupoVisualViaje({ tipo: TIPO_VIAJE.MISION_INTERNACIONAL, naturalezaMonto: NATURALEZA_MONTO.VIATICO }))
+      .toBe(GRUPO_VISUAL.MISION_INTERNACIONAL);
+    expect(grupoVisualViaje({ tipo: TIPO_VIAJE.VIAJE_TRANSPARENCIA_LOBBY, naturalezaMonto: NATURALEZA_MONTO.NO_INFORMADO }))
+      .toBe(GRUPO_VISUAL.VIATICO);
+    expect(grupoVisualViaje({ tipo: TIPO_VIAJE.VIAJE_TRANSPARENCIA_LOBBY, naturalezaMonto: NATURALEZA_MONTO.COSTO_TOTAL }))
+      .toBe(GRUPO_VISUAL.REGISTRO_LOBBY);
+    expect(grupoVisualViaje({ tipo: TIPO_VIAJE.OTRO_DESPLAZAMIENTO })).toBe(GRUPO_VISUAL.VIAJE_NACIONAL);
+    expect(grupoVisualViaje({})).toBe(GRUPO_VISUAL.OTRO);
+  });
+
   it("las misiones son misiones internacionales con monto de misión", () => {
     const registro = normalizarMisionSenado(mision());
     expect(registro).toMatchObject({
@@ -146,8 +181,15 @@ describe("normalización del Senado", () => {
       destinoNormalizado: "Estados Unidos",
       precisionDestino: "pais",
       periodo: "2026-05",
+      fechaSalida: "2026-05-07",
+      fechaRegreso: "2026-05-08",
+      duracionDias: 2,
+      grupoVisual: GRUPO_VISUAL.MISION_INTERNACIONAL,
       atribucion: { method: "unlinked_no_official_identifier", confidence: 0 },
     });
+    expect(registro.url).toContain("filters%5Bid%5D%5B%24eq%5D=6537");
+    expect(registro.url).not.toContain("/fuentes/");
+    expect(registro.fuentes[0].url).toBe(registro.url);
     expect(registro.fuentes).toHaveLength(1);
     expect(registro.duplicadoDe).toEqual([]);
     expect(registro.montosPorFuente[0].naturalezaMonto).toBe(NATURALEZA_MONTO.COSTO_TOTAL);
@@ -167,8 +209,13 @@ describe("normalización del Senado", () => {
       montoEstado: ESTADO_MONTO.NO_DISPONIBLE,
       destinoNormalizado: "Santiago → Concepción",
       unidadEjecutora: 23,
+      fechaSalida: null,
+      fechaRegreso: null,
+      duracionDias: null,
+      grupoVisual: GRUPO_VISUAL.PASAJE_AEREO,
       atribucion: { method: "official_senate_executor_id", confidence: 0.99 },
     });
+    expect(registro.url).toContain("filters%5Bid%5D%5B%24eq%5D=161327");
     expect(JSON.stringify(registro)).not.toMatch(/"(ip|usuario|pasajero|monto)":/);
     expect(assertSinCamposInternos([registro])).toBe(true);
   });
@@ -189,7 +236,14 @@ describe("detalle de viáticos del Senado", () => {
       naturalezaMonto: NATURALEZA_MONTO.VIATICO,
       montoClp: 1234567,
       montoEstado: ESTADO_MONTO.INFORMADO,
+      fechaSalida: "2026-05-07",
+      fechaRegreso: "2026-05-08",
+      duracionDias: 2,
+      grupoVisual: GRUPO_VISUAL.VIATICO,
+      url: null,
     });
+    expect(registros[0].fuentes[0].url).toContain("anno=2026");
+    expect(registros[0].fuentes[0].url).not.toContain("/fuentes/");
     expect(registros[0].motivoExplicado).toContain("derechos humanos");
     expect(registros[1]).toMatchObject({
       montoClp: null,
@@ -261,6 +315,16 @@ describe("paginación de la API del Senado", () => {
   });
 });
 
+describe("enlaces directos", () => {
+  it("la ficha pública del API filtra por id y tramitación no inventa enlace por fila", () => {
+    const url = urlFichaApiSenado("https://web-back.senado.cl/api/transparency/foreign-missions", 6537);
+    expect(url).toContain("filters%5Bid%5D%5B%24eq%5D=6537");
+    expect(new URL(url).searchParams.get("filters[id][$eq]")).toBe("6537");
+    expect(url).not.toContain("/fuentes/");
+    expect(urlFichaTramitacionSenado()).toBeNull();
+  });
+});
+
 describe("deduplicación de viajes", () => {
   it("cuenta una sola vez un hecho presente en misión y viáticos, conservando todas las procedencias", () => {
     const viaMision = normalizarMisionSenado(mision());
@@ -277,6 +341,12 @@ describe("deduplicación de viajes", () => {
     expect(registros[0].naturalezaMonto).toBe(NATURALEZA_MONTO.VIATICO);
     expect(registros[0].montosPorFuente.map((monto) => monto.naturalezaMonto))
       .toEqual([NATURALEZA_MONTO.COSTO_TOTAL, NATURALEZA_MONTO.VIATICO]);
+    expect(registros[0].url).toBe(viaMision.url);
+    expect(registros[0].url).not.toContain("/fuentes/");
+    expect(registros[0].fuentes.find((procedencia) => procedencia.fuente === "senado_viaticos").url)
+      .toContain("anno=2026");
+    expect(registros[0].grupoVisual).toBe(GRUPO_VISUAL.MISION_INTERNACIONAL);
+    expect(registros[0]).toMatchObject({ fechaSalida: "2026-05-07", duracionDias: 2 });
   });
 
   it("nunca agrupa un pasaje con una misión aunque compartan persona y fecha", () => {

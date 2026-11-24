@@ -16,7 +16,9 @@ import {
   NATURALEZA_MONTO,
   TIPO_VIAJE,
   clavePersona,
+  datosCronologicos,
   gestionInvitacionDesdeMotivo,
+  grupoVisualViaje,
   normalizarDestino,
   normalizarMatchNombre,
   normalizarMotivo,
@@ -123,6 +125,24 @@ function indicesDeCeldas(celdas) {
   return celdas.map(claveColumna).map((clave) => COLUMNAS[clave] ?? null);
 }
 
+/**
+ * La tabla oficial puede incluir un ancla hacia la ficha del viaje. Sólo se
+ * acepta un href absoluto o relativo verificable; un `javascript:` o un `#`
+ * no es enlace de registro y se deja sin url directa.
+ */
+export function urlRegistroCamara(filaHtml, urlBase) {
+  const coincidencia = String(filaHtml ?? "").match(/<a\b[^>]*?href\s*=\s*(["'])([\s\S]*?)\1/i);
+  if (!coincidencia) return null;
+  const href = textoCelda(coincidencia[2]);
+  if (!href || /^(?:javascript:|#|about:|mailto:)/i.test(href)) return null;
+  try {
+    const absoluta = new URL(href, urlBase);
+    return ["http:", "https:"].includes(absoluta.protocol) ? absoluta.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
 function esFilaEncabezado(indices) {
   const claves = indices.filter(Boolean);
   return ["nombre", "destino", "fecha"].every((campo) => claves.includes(campo))
@@ -140,16 +160,19 @@ export function parseTablaViajesCamara(html, { url = CAMARA_VIAJES_URL } = {}) {
   if (!tablas.length) throw new Error("CAMARA_VIAJES_TABLE_NOT_FOUND");
 
   for (const tabla of tablas) {
-    const filas = [...tabla.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)].map((match) => celdasDeFila(match[1]));
-    const indice = filas.findIndex((celdas) => esFilaEncabezado(indicesDeCeldas(celdas)));
+    const filas = [...tabla.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)]
+      .map((match) => ({ html: match[1], celdas: celdasDeFila(match[1]) }));
+    const indice = filas.findIndex((fila) => esFilaEncabezado(indicesDeCeldas(fila.celdas)));
     if (indice === -1) continue;
 
-    const etiquetas = filas[indice];
+    const etiquetas = filas[indice].celdas;
     const indices = indicesDeCeldas(etiquetas);
     const registros = [];
-    for (const celdas of filas.slice(indice + 1)) {
+    for (const fila of filas.slice(indice + 1)) {
+      const celdas = fila.celdas;
       if (!celdas.some((valor) => valor)) continue;
       if (esFilaEncabezado(indicesDeCeldas(celdas))) continue;
+      const urlRegistro = urlRegistroCamara(fila.html, url);
       const values = {};
       etiquetas.forEach((etiqueta, position) => {
         if (etiqueta) values[etiqueta] = celdas[position] ?? "";
@@ -174,18 +197,19 @@ export function parseTablaViajesCamara(html, { url = CAMARA_VIAJES_URL } = {}) {
       registros.push({
         id: `camara-viajes-${id}`,
         fuente: "camara_viajes",
-        fuentes: [{ fuente: "camara_viajes", idFuente: `camara-viajes-${id}`, url, duplicadoDe: null }],
+        fuentes: [{ fuente: "camara_viajes", idFuente: `camara-viajes-${id}`, url: urlRegistro, duplicadoDe: null }],
         duplicadoDe: [],
         matchNombre: normalizarMatchNombre(nombre),
         clavePersona: clavePersona(nombre),
         nombre,
         fecha,
-        fechaRegreso: null,
+        ...datosCronologicos({ fecha, fechaRegreso: null }),
         ...destino,
         destino: destinoOriginal,
         ...motivo,
         objeto: motivoOriginal,
         tipo,
+        grupoVisual: grupoVisualViaje({ tipo, naturalezaMonto: NATURALEZA_MONTO.COSTO_TOTAL }),
         naturalezaMonto: NATURALEZA_MONTO.COSTO_TOTAL,
         montoClp: monto.montoClp,
         montoEstado: monto.montoEstado,
@@ -203,7 +227,7 @@ export function parseTablaViajesCamara(html, { url = CAMARA_VIAJES_URL } = {}) {
           : "no_informado",
         gestionInvitacion: gestionInvitacionDesdeMotivo(motivoOriginal),
         periodo: /^\d{4}-\d{2}-\d{2}$/.test(fecha) ? fecha.slice(0, 7) : null,
-        url,
+        url: urlRegistro,
         atribucion: { method: "name_sequence_match", confidence: 0.9 },
         values,
       });

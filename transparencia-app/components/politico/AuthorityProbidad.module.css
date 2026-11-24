@@ -5,6 +5,7 @@
 .meta { margin:.3rem 0 0; color:var(--text-muted); font-size:.76rem; line-height:1.5; }
 .source { color:var(--accent); font-size:.75rem; text-decoration:none; }
 .source:hover { text-decoration:underline; }
+.sourceNote { margin:1rem 0 0; padding-top:.7rem; border-top:1px solid var(--border-subtle); color:var(--text-muted); font-size:.72rem; line-height:1.55; }
 .controls { display:flex; align-items:end; flex-wrap:wrap; gap:.6rem 1rem; margin:1rem 0; }
 .field { display:flex; flex-direction:column; gap:.3rem; min-width:0; max-width:100%; }
 .fieldLabel { color:var(--text-muted); font-size:.72rem; }
@@ -15,23 +16,52 @@
 .section { min-width:0; }
 .sectionTitle { margin:0 0 .65rem; color:var(--text-primary); font-size:.9rem; line-height:1.4; }
 .subTitle { margin:1rem 0 .45rem; color:var(--text-muted); font-size:.76rem; font-weight:600; }
+.facts { display:grid; gap:.35rem; margin:0; }
+.fact { display:flex; justify-content:space-between; align-items:baseline; flex-wrap:wrap; gap:.15rem .65rem; padding-bottom:.3rem; border-bottom:1px solid var(--border-subtle); font-size:.76rem; }
+.factName { color:var(--text-muted); }
+.factValue { margin:0; color:var(--text-primary); text-align:right; overflow-wrap:anywhere; }
 .indicators { list-style:none; margin:0; padding:0; display:grid; gap:.55rem; }
 .indicator { display:flex; flex-direction:column; gap:.15rem; padding:.6rem .7rem; border:1px solid var(--border-subtle); border-radius:.5rem; background:var(--bg-surface-1); }
 .indicatorLabel { color:var(--text-muted); font-size:.74rem; }
 .indicatorValue { color:var(--accent); font-family:var(--font-ledger),var(--font-mono),monospace; font-size:.95rem; overflow-wrap:anywhere; }
 .indicatorDetail { color:var(--text-muted); font-size:.7rem; line-height:1.5; }
+.calculation { margin:.8rem 0 .55rem; padding:.5rem .65rem; border-left:2px solid var(--accent); color:var(--text-muted); font-size:.72rem; line-height:1.55; }
 .list { list-style:none; margin:0; padding:0; display:grid; gap:.45rem; }
 .row { display:flex; justify-content:space-between; align-items:baseline; flex-wrap:wrap; gap:.2rem .75rem; padding-bottom:.35rem; border-bottom:1px solid var(--border-subtle); font-size:.78rem; }
 .rowTitle { color:var(--text-primary); }
 .rowValue { color:var(--accent); font-family:var(--font-ledger),var(--font-mono),monospace; font-size:.75rem; }
+.group { margin-top:.8rem; }
+.groupTitle { margin:0 0 .4rem; color:var(--text-muted); font-size:.74rem; font-weight:600; }
+.category { margin-top:.55rem; }
+.categoryTitle { display:flex; justify-content:space-between; gap:.5rem; margin:0 0 .35rem; color:var(--text-primary); font-size:.74rem; font-weight:600; }
+.count { color:var(--accent); font-family:var(--font-mono),monospace; font-size:.7rem; font-weight:400; }
+.records { list-style:none; margin:0; padding:0; display:grid; gap:.4rem; }
+.record { padding:.55rem .65rem; border-left:2px solid var(--border-subtle); background:var(--bg-surface-1); }
+.recordHead { display:flex; justify-content:space-between; align-items:baseline; flex-wrap:wrap; gap:.15rem .5rem; margin-bottom:.3rem; }
+.recordTitle { color:var(--text-primary); font-size:.76rem; font-weight:600; }
+.titular { color:var(--text-muted); font-size:.68rem; }
+.fields { list-style:none; margin:0; padding:0; display:grid; gap:.2rem; }
+.field { display:flex; justify-content:space-between; align-items:baseline; flex-wrap:wrap; gap:.1rem .5rem; font-size:.7rem; line-height:1.5; }
+.fieldName { color:var(--text-muted); }
+.fieldValue { color:var(--text-primary); text-align:right; overflow-wrap:anywhere; }
 .activityGroup { margin-top:.6rem; }
 .activityTitle { margin:0 0 .4rem; color:var(--accent); font-size:.74rem; font-weight:600; }
-.activity { display:flex; flex-direction:column; gap:.18rem; padding:.55rem .65rem; border-left:2px solid var(--border-subtle); background:var(--bg-surface-1); }
-.activityHead { color:var(--text-primary); font-size:.78rem; }
+.antecedentes { list-style:none; margin:0; padding:0; display:grid; gap:.55rem; }
+.antecedente { display:flex; flex-direction:column; gap:.25rem; padding:.6rem .7rem; border-left:2px solid var(--accent); background:var(--bg-surface-1); }
+.antecedenteLabel { color:var(--text-muted); font-size:.68rem; font-weight:600; }
+.antecedenteText { margin:0; color:var(--text-primary); font-family:var(--font-editorial),Georgia,serif; font-size:.78rem; line-height:1.55; overflow-wrap:anywhere; }
 .fine { color:var(--text-muted); font-size:.7rem; line-height:1.5; }
 .compare { margin-top:1.1rem; padding:.75rem .85rem; border:1px solid var(--border-subtle); border-radius:.5rem; background:var(--bg-surface-1); }
-.details { margin-top:.6rem; color:var(--text-primary); font-size:.76rem; }
-.note { margin:1rem 0 0; color:var(--text-muted); font-size:.72rem; line-height:1.6; }
+.details { margin-top:.8rem; color:var(--text-primary); font-size:.76rem; }
+.details summary { cursor:pointer; padding:.35rem 0; color:var(--text-muted); }
+.lectura { margin-top:1.2rem; padding:.8rem .9rem; border-left:3px solid var(--accent); border-radius:0 .5rem .5rem 0; background:var(--bg-surface-1); }
+.lecturaEyebrow { display:block; color:var(--accent); font-family:var(--font-mono); font-size:.64rem; letter-spacing:.05em; }
+.lecturaTitle { margin:.25rem 0 .4rem; color:var(--text-primary); font-family:var(--font-editorial),Georgia,serif; font-size:1rem; }
+.lecturaAdvertencia { margin:0 0 .65rem; color:var(--text-muted); font-size:.72rem; line-height:1.55; }
+.lecturaParrafo { margin-top:.65rem; padding-top:.55rem; border-top:1px solid var(--border-subtle); }
+.lecturaParrafoTitle { margin:0 0 .2rem; color:var(--text-primary); font-size:.78rem; }
+.lecturaTexto { margin:0; color:var(--text-primary); font-family:var(--font-editorial),Georgia,serif; font-size:.8rem; line-height:1.6; }
+.trazabilidad { margin:.3rem 0 0; color:var(--text-muted); font-family:var(--font-mono),monospace; font-size:.62rem; line-height:1.5; overflow-wrap:anywhere; }
 .warning { margin:.75rem 0; padding:.55rem .7rem; border-left:2px solid var(--accent); color:var(--text-primary); font-size:.75rem; line-height:1.55; }
 .muted { margin:.85rem 0; color:var(--text-muted); font-size:.78rem; line-height:1.6; }
 .panel :is(a,[tabindex]):focus-visible { outline:2px solid var(--accent); outline-offset:3px; }

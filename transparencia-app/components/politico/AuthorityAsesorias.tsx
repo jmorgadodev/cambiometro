@@ -1,20 +1,19 @@
 "use client";
 
 import { useId, useMemo, useState } from "react";
-import SourceLink from "@/components/data/SourceLink";
-import { formatCLP } from "@/lib/format";
 import {
+  DOCUMENTO_NO_DISPONIBLE,
+  MATERIA_NO_ESPECIFICADA,
   asesoriasParaPolitico,
   fuentesAsesorias,
-  normalizarMatchNombre,
+  proveedoresParaPolitico,
   resumenAsesorias,
-  type AmbitoAsesoria,
   type AsesoriaRecord,
-  type DocumentoAsesoria,
-  type EstadoReservaAsesoria,
-  type MontoTipoAsesoria,
+  type DocumentoProveedorAsesoria,
+  type EstadoDocumentoAsesoria,
   type TipoPersonaAsesoria,
 } from "@/lib/ficha-asesorias";
+import { formatCLP } from "@/lib/format";
 import styles from "./AuthorityAsesorias.module.css";
 
 interface Props {
@@ -31,33 +30,11 @@ const TIPO_PERSONA: Record<TipoPersonaAsesoria, string> = {
   juridica: "Persona jurídica",
 };
 
-const MONTO_TIPO: Record<MontoTipoAsesoria, string> = {
-  contractual: "Monto contractual",
-  honorarios_informados: "Honorarios informados",
-  pagos_mensuales: "Pagos mensuales informados",
-  no_informado: "Monto no informado",
-};
-
-const ESTADO: Record<EstadoReservaAsesoria, string> = {
+const ESTADO_DOCUMENTO: Record<EstadoDocumentoAsesoria, string> = {
   publico: "Público",
   reservado: "Reservado",
   no_disponible: "No disponible",
-};
-
-const AMBITO: Record<AmbitoAsesoria, string> = {
-  individual: "Asesoría individual",
-  comite: "Asesoría de comité",
-};
-
-const FUENTES: Record<string, string> = {
-  camara_asesorias_local: "Asesorías externas de la Cámara (snapshot local)",
-  senado_portal: "Portal de asesorías del Senado",
-  senado_contratos_individual: "Contratos individuales del Senado",
-  senado_contratos_individual_anteriores: "Contratos individuales anteriores del Senado",
-  senado_contratos_comite: "Contratos de comités del Senado",
-  senado_informes_individual: "Informes individuales del Senado",
-  senado_informes_comite: "Informes de comités del Senado",
-  camara_asesorias_web: "Asesorías externas de la Cámara (web)",
+  no_publicado: "No publicado",
 };
 
 /** Las exportaciones oficiales llegan en mayúsculas: se presentan en texto normal. */
@@ -72,11 +49,20 @@ function textoONoInformado(valor: string | null | undefined): string {
   return typeof valor === "string" && valor.trim() ? normalizarTexto(valor) : "No informado por la fuente";
 }
 
-function periodoTexto(periodo: string | null | undefined): string {
+function partesPeriodo(periodo: string | null | undefined): [string, string] | null {
   const coincidencia = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(periodo ?? "");
+  return coincidencia ? [MESES[Number(coincidencia[2]) - 1], coincidencia[1]] : null;
+}
+
+function periodoTexto(periodo: string | null | undefined): string {
   if (periodo === "sin-periodo") return "Sin período informado";
-  if (!coincidencia) return textoONoInformado(periodo);
-  return `${MESES[Number(coincidencia[2]) - 1]} ${coincidencia[1]}`;
+  const partes = partesPeriodo(periodo);
+  return partes ? `${partes[0]} ${partes[1]}` : textoONoInformado(periodo);
+}
+
+function etiquetaPeriodo(periodo: string | null | undefined): string {
+  const partes = partesPeriodo(periodo);
+  return partes ? `de ${partes[0].toLowerCase()} de ${partes[1]}` : "del período informado";
 }
 
 function fechaTexto(fecha: string | null | undefined): string {
@@ -85,31 +71,44 @@ function fechaTexto(fecha: string | null | undefined): string {
     : "No informada por la fuente";
 }
 
-function documentoDe(
-  registro: AsesoriaRecord,
-  tipo: "contrato" | "formulario" | "informe",
-): DocumentoAsesoria {
-  const documento = registro.documentos?.[tipo];
-  const urlDirecta = tipo === "contrato" ? registro.contratoUrl
-    : tipo === "formulario" ? registro.formularioUrl
-      : registro.informeUrl;
-  if (documento) {
-    return { ...documento, url: documento.url ?? urlDirecta ?? null };
-  }
-  const estado = urlDirecta ? "publico" : registro.estadoReserva;
-  return {
-    estado,
-    url: urlDirecta ?? null,
-    causal: estado === "reservado" ? registro.causalReserva : null,
-  };
+function montoTexto(monto: number | null): string {
+  return typeof monto === "number" && Number.isFinite(monto) ? formatCLP(monto) : "No publicado";
 }
 
-interface Grupo {
-  clave: string;
-  nombre: string;
-  tipoPersona: TipoPersonaAsesoria;
-  ambito: AmbitoAsesoria;
-  registros: AsesoriaRecord[];
+/** Etiqueta específica del documento, nunca el nombre de una asesoría nueva. */
+function etiquetaDocumento(documento: DocumentoProveedorAsesoria): string {
+  if (!documento.url) return DOCUMENTO_NO_DISPONIBLE;
+  if (documento.tipo === "contrato") return "Ver contrato";
+  if (documento.tipo === "formulario") {
+    return documento.etiqueta.startsWith("Ver formulario") ? documento.etiqueta : "Ver formulario de actividades";
+  }
+  return documento.etiqueta.replace("de actividades", "de asesoría");
+}
+
+function documentosUnicos(documentos: DocumentoProveedorAsesoria[]): DocumentoProveedorAsesoria[] {
+  const vistos = new Set<string>();
+  return documentos.filter((documento) => {
+    const clave = `${documento.tipo}|${documento.url ?? documento.estado}|${documento.causal ?? ""}`;
+    if (vistos.has(clave)) return false;
+    vistos.add(clave);
+    return true;
+  });
+}
+
+/** Filtro puro en navegador: contratos y períodos se cuentan por separado. */
+export function filtrarRegistrosAsesoria(
+  registros: AsesoriaRecord[],
+  anio: string,
+  mes: string,
+  tipoProveedor: string,
+): AsesoriaRecord[] {
+  return registros.filter((registro) => {
+    const anioRegistro = registro.periodo?.slice(0, 4) || registro.fechaInicio?.slice(0, 4) || "sin-anio";
+    const mesRegistro = registro.periodo?.slice(5, 7) ?? "sin-mes";
+    return (anio === "todos" || anioRegistro === anio)
+      && (mes === "todos" || mesRegistro === mes)
+      && (tipoProveedor === "todos" || registro.tipoPersona === tipoProveedor);
+  });
 }
 
 export default function AuthorityAsesorias({ nombreCompleto }: Props) {
@@ -127,50 +126,34 @@ export default function AuthorityAsesorias({ nombreCompleto }: Props) {
   const meses = useMemo(() => [...new Set(registros.map((registro) => registro.periodo?.slice(5, 7) ?? "sin-mes"))]
     .filter((valor) => /^\d{2}$/.test(valor))
     .sort((a, b) => Number(a) - Number(b)), [registros]);
-  const proveedores = useMemo(() => [...new Set(registros.map((registro) => registro.tipoPersona))], [registros]);
+  const tiposProveedor = useMemo(
+    () => [...new Set(registros.map((registro) => registro.tipoPersona))],
+    [registros],
+  );
 
-  const filtrados = useMemo(() => registros.filter((registro) => {
-    const anioRegistro = registro.periodo?.slice(0, 4) || registro.fechaInicio?.slice(0, 4) || "sin-anio";
-    const mesRegistro = registro.periodo?.slice(5, 7) ?? "sin-mes";
-    return (anio === "todos" || anioRegistro === anio)
-      && (mes === "todos" || mesRegistro === mes)
-      && (tipoProveedor === "todos" || registro.tipoPersona === tipoProveedor);
-  }), [registros, anio, mes, tipoProveedor]);
-
+  const filtrados = useMemo(
+    () => filtrarRegistrosAsesoria(registros, anio, mes, tipoProveedor),
+    [registros, anio, mes, tipoProveedor],
+  );
   const resumen = useMemo(() => resumenAsesorias(filtrados, null), [filtrados]);
-  const montosPorPeriodo = useMemo(() => {
-    const montos = new Map<string, number>();
-    for (const registro of filtrados) {
-      if (registro.montoTipo === "no_informado"
-        || typeof registro.montoPublicado !== "number"
-        || !Number.isFinite(registro.montoPublicado)) continue;
-      const clave = `${registro.periodo ?? "sin-periodo"}|${registro.montoTipo}`;
-      montos.set(clave, (montos.get(clave) ?? 0) + registro.montoPublicado);
-    }
-    return [...montos.entries()].sort(([a], [b]) => b.localeCompare(a, "es-CL"));
-  }, [filtrados]);
+  const proveedores = useMemo(
+    () => proveedoresParaPolitico(nombreCompleto, { registros: filtrados }),
+    [nombreCompleto, filtrados],
+  );
 
-  const grupos = useMemo(() => {
-    const mapa = new Map<string, Grupo>();
-    for (const registro of [...filtrados].sort((a, b) => (b.periodo ?? "").localeCompare(a.periodo ?? ""))) {
-      const nombre = registro.comiteNombre?.trim() || registro.asesorNombre;
-      const clave = `${registro.ambito}|${normalizarMatchNombre(nombre)}`;
-      const grupo = mapa.get(clave);
-      if (grupo) grupo.registros.push(registro);
-      else mapa.set(clave, {
-        clave,
-        nombre,
-        tipoPersona: registro.tipoPersona,
-        ambito: registro.ambito,
-        registros: [registro],
-      });
-    }
-    return [...mapa.values()];
-  }, [filtrados]);
+  const indicadoresMonto = [
+    { etiqueta: "Monto contractual publicado", valor: resumen.montosPorTipo.contractual },
+    { etiqueta: "Honorarios publicados", valor: resumen.montosPorTipo.honorarios_informados },
+    { etiqueta: "Pagos mensuales publicados", valor: resumen.montosPorTipo.pagos_mensuales },
+  ].filter(({ valor }) => valor > 0);
 
-  const individuales = grupos.filter((grupo) => grupo.ambito === "individual");
-  const comites = grupos.filter((grupo) => grupo.ambito === "comite");
-  const bloqueadas = fuentesAsesorias.filter((fuente) => fuente.estado === "bloqueado");
+  const camara = registros[0]?.camara ?? null;
+  const limitacion = camara === "camara" && fuentesAsesorias.some((fuente) =>
+    fuente.fuente === "camara_asesorias_web" && fuente.estado !== "publicado")
+    ? "Cobertura parcial: la tabla web de la Cámara de Diputados no está disponible en este corte; se conserva el registro local publicado."
+    : null;
+  const fuenteReferencia = fuentesAsesorias.find((fuente) =>
+    fuente.fuente === (camara === "senado" ? "senado_portal" : "camara_asesorias_local")) ?? null;
 
   return (
     <section id="asesorias-externas-panel" className={styles.panel} aria-labelledby="asesorias-title">
@@ -180,9 +163,11 @@ export default function AuthorityAsesorias({ nombreCompleto }: Props) {
           <h3 id="asesorias-title" className={styles.title}>Asesorías externas declaradas</h3>
         </div>
         <span className={styles.count}>
-          {resumen.asesoriasRegistradas} {resumen.asesoriasRegistradas === 1 ? "asesoría registrada" : "asesorías registradas"}
+          {proveedores.length} {proveedores.length === 1 ? "profesional o entidad" : "profesionales y entidades"}
         </span>
       </div>
+
+      {limitacion && <p role="status" className={styles.warning}>{limitacion}</p>}
 
       <div className={styles.filters}>
         <label htmlFor={selectorAnio} className={styles.field}>
@@ -203,19 +188,37 @@ export default function AuthorityAsesorias({ nombreCompleto }: Props) {
           <span className={styles.fieldLabel}>Tipo de proveedor</span>
           <select id={selectorProveedor} className={styles.select} value={tipoProveedor} onChange={(evento) => setTipoProveedor(evento.target.value)}>
             <option value="todos">Todos los tipos de proveedor</option>
-            {proveedores.map((valor) => <option key={valor} value={valor}>{TIPO_PERSONA[valor]}</option>)}
+            {tiposProveedor.map((valor) => <option key={valor} value={valor}>{TIPO_PERSONA[valor]}</option>)}
           </select>
         </label>
       </div>
 
-      <ul className={styles.indicators} aria-label="Indicadores de asesorías">
+      <ul className={styles.indicators} aria-label="Indicadores de profesionales, contratos y documentos">
         <li className={styles.indicator}>
-          <span className={styles.indicatorLabel}>Asesores únicos</span>
-          <strong className={styles.indicatorValue}>{resumen.asesoresÚnicos}</strong>
+          <span className={styles.indicatorLabel}>Profesionales y entidades identificadas</span>
+          <strong className={styles.indicatorValue}>{resumen.profesionalesIdentificados}</strong>
         </li>
+        {resumen.contratosRegistrados > 0 && (
+          <li className={styles.indicator}>
+            <span className={styles.indicatorLabel}>Contratos registrados</span>
+            <strong className={styles.indicatorValue}>{resumen.contratosRegistrados}</strong>
+          </li>
+        )}
+        {resumen.periodosPrestacion > 0 && (
+          <li className={styles.indicator}>
+            <span className={styles.indicatorLabel}>Períodos de prestación registrados</span>
+            <strong className={styles.indicatorValue}>{resumen.periodosPrestacion}</strong>
+          </li>
+        )}
+        {indicadoresMonto.map(({ etiqueta, valor }) => (
+          <li key={etiqueta} className={styles.indicator}>
+            <span className={styles.indicatorLabel}>{etiqueta}</span>
+            <strong className={styles.indicatorValue}>{formatCLP(valor)}</strong>
+          </li>
+        ))}
         <li className={styles.indicator}>
-          <span className={styles.indicatorLabel}>Asesorías registradas</span>
-          <strong className={styles.indicatorValue}>{resumen.asesoriasRegistradas}</strong>
+          <span className={styles.indicatorLabel}>Formularios disponibles</span>
+          <strong className={styles.indicatorValue}>{resumen.formulariosDisponibles}</strong>
         </li>
         <li className={styles.indicator}>
           <span className={styles.indicatorLabel}>Informes disponibles</span>
@@ -225,122 +228,113 @@ export default function AuthorityAsesorias({ nombreCompleto }: Props) {
           <span className={styles.indicatorLabel}>Informes reservados</span>
           <strong className={styles.indicatorValue}>{resumen.informesReservados}</strong>
         </li>
-        <li className={styles.indicator}>
-          <span className={styles.indicatorLabel}>Registros sin documentos</span>
-          <strong className={styles.indicatorValue}>{resumen.registrosSinDocumentos}</strong>
-        </li>
       </ul>
+      <p className={styles.fine}>
+        Los importes se publican por tipo y no se suman entre sí; cuando la fuente no informa un monto no se crea un indicador monetario.
+      </p>
 
-      <div className={styles.amounts}>
-        <h4 className={styles.blockTitle}>Monto del período por tipo</h4>
-        {montosPorPeriodo.length === 0 ? (
-          <p className={styles.fine}>Sin montos informados para los filtros seleccionados. La ausencia no equivale a cero.</p>
-        ) : (
-          <ul className={styles.list}>
-            {montosPorPeriodo.map(([clave, monto]) => {
-              const [periodo, tipoMonto] = clave.split("|");
-              return (
-                <li key={clave} className={styles.row}>
-                  <span>{periodoTexto(periodo)} · {MONTO_TIPO[tipoMonto as MontoTipoAsesoria] ?? textoONoInformado(tipoMonto)}</span>
-                  <span className={styles.rowValue}>{formatCLP(monto)}</span>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </div>
-
-      {bloqueadas.length > 0 && (
-        <p role="status" className={styles.warning}>
-          {bloqueadas.map((fuente) => (
-            `${FUENTES[fuente.fuente] ?? normalizarTexto(fuente.fuente)}: fuente bloqueada (${fuente.motivo ?? "estado no disponible"}), ${fuente.registros} registros.`
-          )).join(" ")} No se inventan asesorías para las fuentes no accesibles.
-        </p>
-      )}
-
-      {grupos.length === 0 ? (
+      {proveedores.length === 0 ? (
         <p className={styles.muted}>
-          Sin asesorías para los filtros seleccionados. Esto no acredita que no existan contratos: revisa el registro oficial.
-          <SourceLink href="https://www.camara.cl/transparencia/asesoriasexternasgral.aspx" target="_blank" rel="noopener noreferrer" className={styles.source}>
-            Ver transparencia oficial ↗
-          </SourceLink>
+          Sin profesionales ni entidades para los filtros seleccionados. Esto no acredita que no existan contratos: revisa el registro oficial.
         </p>
       ) : (
-        <div className={styles.blocks}>
-          {([
-            { titulo: "Asesorías individuales", grupos: individuales },
-            { titulo: "Asesorías de comités", grupos: comites },
-          ] as const).filter((bloque) => bloque.grupos.length > 0).map((bloque) => (
-            <section key={bloque.titulo} className={styles.block} aria-label={bloque.titulo}>
-              <h4 className={styles.blockTitle}>{bloque.titulo}</h4>
-              <ul className={styles.groups}>
-                {bloque.grupos.map((grupo) => (
-                  <li key={grupo.clave} className={styles.group}>
-                    <details>
-                      <summary className={styles.summary}>
-                        {normalizarTexto(grupo.nombre)}
-                        <span className={styles.fine}>
-                          {grupo.registros.length} {grupo.registros.length === 1 ? "registro" : "registros"} ·
-                          {" "}{TIPO_PERSONA[grupo.tipoPersona]} · {AMBITO[grupo.ambito]}
-                        </span>
-                      </summary>
-                      <ul className={styles.months}>
-                        {grupo.registros.map((registro) => {
-                          const documentos = (["contrato", "formulario", "informe"] as const).map((tipo) => ({
-                            tipo,
-                            documento: documentoDe(registro, tipo),
-                          }));
-                          return (
-                            <li key={registro.id} className={styles.month}>
-                              <span className={styles.monthTitle}>{periodoTexto(registro.periodo)}</span>
-                              <p className={styles.line}>
-                                Materia: {textoONoInformado(registro.materia)} · fechas: {fechaTexto(registro.fechaInicio)} → {fechaTexto(registro.fechaTermino)}
-                              </p>
-                              <p className={styles.line}>
-                                Monto: {typeof registro.montoPublicado === "number" && Number.isFinite(registro.montoPublicado)
-                                  ? formatCLP(registro.montoPublicado)
-                                  : "No informado por la fuente"}
-                                {" · "}{MONTO_TIPO[registro.montoTipo]}
-                              </p>
-                              <p className={styles.line}>
-                                Estado: {ESTADO[registro.estadoReserva]}
-                                {registro.causalReserva ? ` · causal: ${normalizarTexto(registro.causalReserva)}` : ""}
-                              </p>
-                              <ul className={styles.documents}>
-                                {documentos.map(({ tipo, documento }) => (
-                                  <li key={tipo} className={styles.document}>
-                                    <span>{tipo === "contrato" ? "Contrato" : tipo === "formulario" ? "Formulario" : "Informe"}:</span>
-                                    {" "}{documento.estado === "publico" && documento.url ? (
-                                      <SourceLink href={documento.url} target="_blank" rel="noopener noreferrer" className={styles.source}>
-                                        Ver documento ↗
-                                      </SourceLink>
-                                    ) : ESTADO[documento.estado]}
-                                    {" · "}estado: {ESTADO[documento.estado]}
-                                    {documento.causal ? ` · causal: ${normalizarTexto(documento.causal)}` : ""}
-                                  </li>
-                                ))}
-                              </ul>
-                              <SourceLink href={registro.enlaceOrigen} target="_blank" rel="noopener noreferrer" className={styles.source}>
-                                Ver origen ↗
-                              </SourceLink>
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    </details>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ))}
-        </div>
+        <ul className={styles.providers}>
+          {proveedores.map((proveedor) => {
+            const clave = `${proveedor.identificacion}|${proveedor.tipoPersona}|${proveedor.camara}`;
+            const documentos = documentosUnicos(proveedor.documentos);
+            return (
+              <li key={clave} className={styles.provider}>
+                <h4 className={styles.providerName}>{normalizarTexto(proveedor.identificacion)}</h4>
+                <p className={styles.meta}>
+                  {TIPO_PERSONA[proveedor.tipoPersona]} · {proveedor.organismoContratante}
+                </p>
+                <p className={styles.line}>
+                  Materia: {proveedor.materia === MATERIA_NO_ESPECIFICADA
+                    ? proveedor.materia
+                    : textoONoInformado(proveedor.materia)}
+                </p>
+
+                {proveedor.contratos.length > 0 && (
+                  <div className={styles.block}>
+                    <h5 className={styles.subtitle}>Contrato</h5>
+                    <ul className={styles.list}>
+                      {proveedor.contratos.map((contrato, indice) => (
+                        <li key={`${clave}-contrato-${indice}`} className={styles.row}>
+                          <p className={styles.line}>
+                            Inicio: {fechaTexto(contrato.fechaInicio)} · Término: {fechaTexto(contrato.fechaTermino)}
+                          </p>
+                          <p className={styles.line}>Servicios: {textoONoInformado(contrato.servicios)}</p>
+                          <p className={styles.line}>
+                            Monto contractual: {montoTexto(contrato.montoContractual)} · Estado: {ESTADO_DOCUMENTO[contrato.estado]}
+                          </p>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {proveedor.actividades.length > 0 && (
+                  <div className={styles.block}>
+                    <h5 className={styles.subtitle}>Actividades por período</h5>
+                    <ul className={styles.list}>
+                      {proveedor.actividades.map((actividad, indice) => (
+                        <li key={`${clave}-actividad-${indice}`} className={styles.row}>
+                          <p className={styles.line}>
+                            {periodoTexto(actividad.periodo)}: {textoONoInformado(actividad.descripcion)}
+                          </p>
+                          <p className={styles.line}>Monto publicado: {montoTexto(actividad.monto)}</p>
+                          {actividad.documentoUrl ? (
+                            <a href={actividad.documentoUrl} target="_blank" rel="noopener noreferrer" className={styles.source}>
+                              {`Ver formulario de actividades ${etiquetaPeriodo(actividad.periodo)} ↗`}
+                            </a>
+                          ) : (
+                            <span className={styles.fine}>{DOCUMENTO_NO_DISPONIBLE}</span>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {documentos.length > 0 && (
+                  <div className={styles.block}>
+                    <h5 className={styles.subtitle}>Documentos</h5>
+                    <ul className={styles.list}>
+                      {documentos.map((documento, indice) => (
+                        <li key={`${clave}-documento-${indice}`} className={styles.row}>
+                          {documento.url ? (
+                            <a href={documento.url} target="_blank" rel="noopener noreferrer" className={styles.source}>
+                              {etiquetaDocumento(documento)} ↗
+                            </a>
+                          ) : (
+                            <span className={styles.line}>{etiquetaDocumento(documento)}</span>
+                          )}
+                          {" · Estado: "}{ESTADO_DOCUMENTO[documento.estado]}
+                          {documento.estado === "reservado" && documento.causal
+                            ? ` · Causal: ${normalizarTexto(documento.causal)}`
+                            : ""}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
       )}
 
       <p className={styles.note}>
-        Nota metodológica: los formularios, contratos e informes son documentos de una asesoría, no asesorías nuevas, y no se
-        suman como montos. Los comités se presentan separados de las asesorías individuales. Los tipos de monto no se mezclan
-        y los importes no informados no se cuentan como cero.
+        Los contratos y los períodos de prestación se cuentan por separado; un formulario o un informe es un documento, no una
+        asesoría nueva. El formulario se presenta aunque el informe esté reservado, y la causal de reserva se conserva.
       </p>
+      {fuenteReferencia && (
+        <p className={styles.note}>
+          <a href={fuenteReferencia.url} target="_blank" rel="noopener noreferrer" className={styles.source}>
+            {`Fuente oficial: ${camara === "senado" ? "Portal de asesorías del Senado" : "Asesorías externas de la Cámara de Diputados"} ↗`}
+          </a>
+        </p>
+      )}
     </section>
   );
 }

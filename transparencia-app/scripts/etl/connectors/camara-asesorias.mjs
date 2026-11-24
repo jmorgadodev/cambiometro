@@ -1,13 +1,17 @@
 /**
- * Asesorías externas de la Cámara de Diputados.
+ * Profesionales y períodos de prestación de la Cámara de Diputados.
  *
  * Fuente local prioritaria: data/personal-apoyo.json →
  * diputados[id].transparencia_camara.asesorias_externas (ya integrado).
  * Fuente web: https://www.camara.cl/transparencia/asesoriasexternasgral.aspx
  *
- * Cada fila publicada es una asesoría mensual: `Monto` es el pago informado
- * del mes (`pagos_mensuales`), nunca un valor contractual acumulado. Los
- * informes/formularios son documentos de esa fila, no asesorías adicionales.
+ * Cada fila publicada es un período mensual (`registroTipo: 'periodo'`):
+ * `Monto` es el pago informado del mes (`pagos_mensuales`), nunca un valor
+ * contractual acumulado. Los informes/formularios son documentos de ese
+ * período, no asesorías ni períodos nuevos. El contenido de los documentos
+ * accesibles se intenta leer del archivo real; si no hay texto legible se
+ * deja `contenidoEstado: 'no_disponible'` sin deducir materia ni especialidad.
+ * Ningún enlace publicado apunta a `/fuentes/`.
  * El portal puede responder 403/desafío Cloudflare: se reporta bloqueo sin
  * fabricar filas; el snapshot local conserva lo ya verificado.
  */
@@ -15,6 +19,13 @@
 import { createHash } from "node:crypto";
 import { externalText } from "../safe-text.mjs";
 import { linkCamaraExternalAdvisories } from "../camara-external-advisories.mjs";
+import {
+  contenidoDesdeBytes,
+  esUrlFuentes,
+  sinContenidoParaDocumento,
+} from "./senado-asesorias.mjs";
+
+export { esUrlFuentes } from "./senado-asesorias.mjs";
 
 export const CAMARA_ASESORIAS_URL = "https://www.camara.cl/transparencia/asesoriasexternasgral.aspx";
 
@@ -82,11 +93,19 @@ export function estadoReservaCamara(value) {
 }
 
 function documentoVacio() {
-  return { estado: "no_disponible", url: null, causal: null };
+  return {
+    estado: "no_disponible",
+    estadoPublicacion: "no_publicado",
+    url: null,
+    causal: null,
+    ...sinContenidoParaDocumento(),
+  };
 }
 
 function documentoDesdeUrl(url) {
-  return url ? { estado: "publico", url, causal: null } : documentoVacio();
+  return url && !esUrlFuentes(url)
+    ? { estado: "publico", estadoPublicacion: "publico", url, causal: null, ...sinContenidoParaDocumento() }
+    : documentoVacio();
 }
 
 function hashId(partes) {
@@ -97,7 +116,8 @@ function urlAbsoluta(href, base) {
   if (!href) return null;
   try {
     const destino = new URL(href, base);
-    return /^https?:$/.test(destino.protocol) ? destino.toString() : null;
+    if (!/^https?:$/.test(destino.protocol) || esUrlFuentes(destino.toString())) return null;
+    return destino.toString();
   } catch {
     return null;
   }
@@ -125,7 +145,9 @@ export function normalizarFilaCamara({ values = {}, sourceLinks = [] } = {}, {
   const documentos = {
     contrato: documentoDesdeUrl(contratoUrl),
     formulario: documentoDesdeUrl(formularioUrl),
-    informe: estado === "reservado" ? { estado: "reservado", url: null, causal } : documentoVacio(),
+    informe: estado === "reservado"
+      ? { estado: "reservado", estadoPublicacion: "reservado", url: null, causal, ...sinContenidoParaDocumento() }
+      : documentoVacio(),
   };
   const estadoReserva = estado === "reservado" || documentos.informe.estado === "reservado"
     ? "reservado"
@@ -135,6 +157,8 @@ export function normalizarFilaCamara({ values = {}, sourceLinks = [] } = {}, {
   return {
     id: `camara-asesorias-${folio ? `${folio}-` : ""}${hash}`,
     fuente: "camara_asesorias",
+    camara: "camara",
+    registroTipo: "periodo",
     politicoMatchNombre: nombre ? normalizarMatchNombre(nombre) : null,
     asesorNombre: asesor,
     tipoPersona: tipoPersonaDesdeNombre(asesor),
@@ -152,6 +176,7 @@ export function normalizarFilaCamara({ values = {}, sourceLinks = [] } = {}, {
     ambito: "individual",
     enlaceOrigen: url,
     folio: folio || null,
+    descripcionActividad: null,
     documentos,
   };
 }
@@ -282,4 +307,51 @@ export async function fetchAsesoriasCamara({ url = CAMARA_ASESORIAS_URL, fetchIm
   const html = await response.text();
   if (/Attention Required!|cf-error-details|cf-challenge|Just a moment|Access Denied/i.test(html)) throw errorBloqueo("challenge");
   return parseTablaAsesoriasCamara(html, { url, profiles });
+}
+
+/** Intenta leer el contrato/formulario real; sin texto legible no se deduce nada. */
+export async function fetchContenidoDocumentoCamara(url, { fetchImpl = fetch } = {}) {
+  if (!url || esUrlFuentes(url)) return sinContenidoParaDocumento();
+  try {
+    const response = await fetchImpl(url, {
+      headers: { "User-Agent": USER_AGENT, Accept: "application/pdf,text/html;q=0.9,*/*;q=0.5", "Accept-Language": "es-CL,es;q=0.9" },
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    if (!response.ok) return sinContenidoParaDocumento();
+    const anunciado = Number(response.headers?.get?.("content-length") ?? 0);
+    if (anunciado > 25 * 1024 * 1024) return sinContenidoParaDocumento();
+    return contenidoDesdeBytes(new Uint8Array(await response.arrayBuffer()), response.headers?.get?.("content-type") ?? "");
+  } catch {
+    return sinContenidoParaDocumento();
+  }
+}
+
+/** Enriquece contratos y formularios de la Cámara con el texto del documento. */
+export async function enriquecerContenidoCamara(registros, { fetchImpl = fetch, maxDocumentos = 60 } = {}) {
+  const contenidos = new Map();
+  for (const registro of registros ?? []) {
+    for (const tipo of ["contrato", "formulario"]) {
+      const documento = registro?.documentos?.[tipo];
+      if (documento?.estado === "publico" && documento.url && !esUrlFuentes(documento.url) && !contenidos.has(documento.url)) {
+        contenidos.set(documento.url, sinContenidoParaDocumento());
+      }
+    }
+  }
+  const urls = [...contenidos.keys()].slice(0, Math.max(0, maxDocumentos));
+  let disponibles = 0;
+  for (const url of urls) {
+    const contenido = await fetchContenidoDocumentoCamara(url, { fetchImpl });
+    contenidos.set(url, contenido);
+    if (contenido.contenidoEstado === "disponible") disponibles += 1;
+  }
+  const enriquecidos = (registros ?? []).map((registro) => ({
+    ...registro,
+    documentos: Object.fromEntries(Object.entries(registro?.documentos ?? {}).map(([tipo, documento]) => [
+      tipo,
+      documento && ["contrato", "formulario"].includes(tipo) && documento.url && contenidos.has(documento.url)
+        ? { ...documento, ...contenidos.get(documento.url) }
+        : documento,
+    ])),
+  }));
+  return { registros: enriquecidos, consultados: urls.length, disponibles };
 }

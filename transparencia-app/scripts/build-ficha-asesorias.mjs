@@ -1,10 +1,16 @@
 /**
- * Construye data/ficha-asesorias.json con asesorías externas de Cámara y Senado.
+ * Construye data/ficha-asesorias.json con profesionales, contratos/períodos y
+ * documentos de asesoría externa de Cámara y Senado.
  *
  * El snapshot local de Cámara es la fuente prioritaria. Cuando una fuente
  * externa bloquea (403/429 o desafío Cloudflare) se registra `estado:
- * 'bloqueado'`, motivo y cero registros de esa fuente; nunca se inventan
- * asesorías ni se convierten informes/formularios en registros nuevos.
+ * 'no_disponible'` y su motivo técnico, sin texto de "fuente bloqueada" en el
+ * panel; nunca se inventan profesionales ni se convierten documentos en
+ * contratos nuevos.
+ *
+ * El contenido de contratos/formularios se intenta leer del documento real
+ * (limitado por ASESORIAS_MAX_CONTENIDO). Sin capa de texto se guarda
+ * `contenidoEstado: 'no_disponible'`; no se infiere materia del nombre.
  *
  * Uso: node scripts/build-ficha-asesorias.mjs
  */
@@ -13,6 +19,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   CAMARA_ASESORIAS_URL,
+  enriquecerContenidoCamara,
   esBloqueoCamaraAsesorias,
   fetchAsesoriasCamara,
   registrosDesdeSnapshotLocal,
@@ -21,9 +28,12 @@ import {
   SENADO_ASESORIAS_PORTAL_URL,
   SENADO_CONTRATOS_URL,
   SENADO_INFORMES_URL,
+  enriquecerContenidoSenado,
   esBloqueoSenado,
+  esUrlFuentes,
   fetchContratosSenado,
   fetchInformesSenado,
+  normalizarMatchNombre,
   urlConAmbito,
   urlInformesPorAmbito,
   vincularDocumentosSenado,
@@ -36,6 +46,7 @@ const SNAPSHOTS_LOCALES = [
   { path: join(proyecto, "artifacts", "fichas", "published-inputs", "personal-apoyo.json"), etiqueta: "snapshot publicado local" },
 ];
 const PERFILES = join(proyecto, "data", "camara-perfiles-oficiales-verificados.json");
+const MAX_CONTENIDO = Math.max(0, Number(process.env.ASESORIAS_MAX_CONTENIDO ?? 60));
 
 const CONFIG_CONTRATOS = [
   {
@@ -74,14 +85,17 @@ const CONFIG_INFORMES = [
 ];
 
 function motivo(error) {
-  return `Fuente no accesible (${String(error?.message ?? error)})`;
+  const detalle = String(error?.message ?? error)
+    .replace(/^(?:SENADO|CAMARA)_ASESORIAS_SOURCE_BLOCKED:?/i, "")
+    .trim();
+  return `Sin acceso a la fuente${detalle ? ` (${detalle})` : ""}`;
 }
 
-function fuenteBloqueada(config, error, descripcion) {
+function fuenteNoDisponible(config, error, descripcion) {
   return {
     fuente: config.fuente,
     url: config.url,
-    estado: "bloqueado",
+    estado: "no_disponible",
     registros: 0,
     descripcion: descripcion ?? config.descripcion,
     motivo: motivo(error),
@@ -111,6 +125,77 @@ function ordenar(records) {
     String(b.periodo ?? "").localeCompare(String(a.periodo ?? ""))
     || a.fuente.localeCompare(b.fuente)
     || a.id.localeCompare(b.id));
+}
+
+function urlSinFuentes(url) {
+  return url && !esUrlFuentes(url) ? url : null;
+}
+
+/** Última guarda: ningún enlace del snapshot apunta a `/fuentes/`. */
+function sanitizarRegistros(records) {
+  return records.map((registro) => ({
+    ...registro,
+    camara: registro.camara ?? (String(registro.fuente ?? "").startsWith("camara") ? "camara" : "senado"),
+    registroTipo: registro.registroTipo ?? (registro.fechaInicio || registro.fechaTermino ? "contrato" : "periodo"),
+    contratoUrl: urlSinFuentes(registro.contratoUrl),
+    formularioUrl: urlSinFuentes(registro.formularioUrl),
+    informeUrl: urlSinFuentes(registro.informeUrl),
+    enlaceOrigen: urlSinFuentes(registro.enlaceOrigen),
+    documentos: Object.fromEntries(Object.entries(registro.documentos ?? {}).map(([tipo, documento]) => {
+      if (!documento) return [tipo, documento];
+      return [tipo, documento.url && !esUrlFuentes(documento.url)
+        ? documento
+        : {
+          ...documento,
+          url: null,
+          estadoPublicacion: documento.estado === "reservado" ? "reservado" : "no_publicado",
+        }];
+    })),
+  }));
+}
+
+/** Cuatro colecciones conceptuales: profesionales, contratos, formularios e informes. */
+function construirEstructura(records) {
+  const profesionales = new Map();
+  const contratos = [];
+  const formularios = [];
+  const informes = [];
+  for (const registro of records) {
+    const clave = `${normalizarMatchNombre(registro.asesorNombre)}|${registro.tipoPersona}`;
+    if (!profesionales.has(clave)) {
+      profesionales.set(clave, {
+        identificacion: registro.asesorNombre,
+        tipoPersona: registro.tipoPersona,
+        camara: registro.camara,
+        contratos: 0,
+        periodos: 0,
+      });
+    }
+    const profesional = profesionales.get(clave);
+    if (registro.registroTipo === "contrato") {
+      profesional.contratos += 1;
+      contratos.push({
+        registroId: registro.id,
+        fechaInicio: registro.fechaInicio ?? null,
+        fechaTermino: registro.fechaTermino ?? null,
+        montoTipo: registro.montoTipo,
+      });
+    } else {
+      profesional.periodos += 1;
+    }
+    for (const [tipo, coleccion] of [["formulario", formularios], ["informe", informes]]) {
+      const documento = registro.documentos?.[tipo];
+      if (!documento) continue;
+      coleccion.push({
+        registroId: registro.id,
+        periodo: registro.periodo ?? null,
+        estado: documento.estadoPublicacion ?? documento.estado,
+        url: urlSinFuentes(documento.url),
+        causal: documento.causal ?? null,
+      });
+    }
+  }
+  return { profesionales: [...profesionales.values()], contratos, formularios, informes };
 }
 
 async function main() {
@@ -158,8 +243,8 @@ async function main() {
       continue;
     }
     if (!esBloqueoSenado(resultado.reason)) throw resultado.reason;
-    fuentes.push(fuenteBloqueada(config, resultado.reason));
-    console.warn(`[ficha-asesorias] ${config.fuente} bloqueado: ${motivo(resultado.reason)}. 0 registros.`);
+    fuentes.push(fuenteNoDisponible(config, resultado.reason));
+    console.warn(`[ficha-asesorias] ${config.fuente} sin acceso: ${motivo(resultado.reason)}. 0 registros.`);
   }
 
   const resultadosInformes = await Promise.allSettled(CONFIG_INFORMES.map(async (config) => {
@@ -183,8 +268,8 @@ async function main() {
       continue;
     }
     if (!esBloqueoSenado(resultado.reason)) throw resultado.reason;
-    fuentes.push(fuenteBloqueada(config, resultado.reason));
-    console.warn(`[ficha-asesorias] ${config.fuente} bloqueado: ${motivo(resultado.reason)}. 0 registros.`);
+    fuentes.push(fuenteNoDisponible(config, resultado.reason));
+    console.warn(`[ficha-asesorias] ${config.fuente} sin acceso: ${motivo(resultado.reason)}. 0 registros.`);
   }
 
   const vinculadas = vincularDocumentosSenado(contratos, documentos);
@@ -204,9 +289,9 @@ async function main() {
     console.log(`[ficha-asesorias] Cámara web: ${respuesta.registros.length} registros disponibles`);
   } catch (error) {
     if (!esBloqueoCamaraAsesorias(error)) throw error;
-    estadoWeb = "bloqueado";
+    estadoWeb = "no_disponible";
     motivoWeb = motivo(error);
-    console.warn(`[ficha-asesorias] Cámara web bloqueada: ${motivoWeb}. 0 registros; se conserva el snapshot local.`);
+    console.warn(`[ficha-asesorias] Cámara web sin acceso: ${motivoWeb}. 0 registros; se conserva el snapshot local.`);
   }
   const usarWeb = !registrosLocales.length && registrosCamaraWeb.length > 0;
   fuentes.push({
@@ -220,14 +305,22 @@ async function main() {
     ...(motivoWeb ? { motivo: motivoWeb } : {}),
   });
 
-  const registros = ordenar([
+  const base = ordenar([
     ...(usarWeb ? registrosCamaraWeb : registrosLocales),
     ...vinculadas.registros,
   ]);
+  const [senadoEnriquecido, camaraEnriquecida] = await Promise.all([
+    enriquecerContenidoSenado(base.filter((registro) => registro.camara === "senado"), { maxDocumentos: MAX_CONTENIDO }),
+    enriquecerContenidoCamara(base.filter((registro) => registro.camara === "camara"), { maxDocumentos: MAX_CONTENIDO }),
+  ]);
+  console.log(`[ficha-asesorias] contenido consultado: ${senadoEnriquecido.consultados + camaraEnriquecida.consultados} documentos, ${senadoEnriquecido.disponibles + camaraEnriquecida.disponibles} con texto.`);
+  const porId = new Map([...senadoEnriquecido.registros, ...camaraEnriquecida.registros].map((registro) => [registro.id, registro]));
+  const registros = sanitizarRegistros(base.map((registro) => porId.get(registro.id) ?? registro));
   const payload = {
     generatedAt: new Date().toISOString(),
     sources: fuentes,
     registrosSinContratoSenado: vinculadas.documentosSinContrato,
+    estructura: construirEstructura(registros),
     records: registros,
   };
 

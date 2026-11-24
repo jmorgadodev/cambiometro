@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ESTADO_MONTO,
+  GRUPO_VISUAL,
   NATURALEZA_MONTO,
   TIPO_VIAJE,
 } from "./senado-viajes.mjs";
@@ -9,6 +10,7 @@ import {
   fetchViajesCamara,
   parseMontoCamara,
   parseTablaViajesCamara,
+  urlRegistroCamara,
 } from "./camara-viajes.mjs";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -57,9 +59,15 @@ describe("parser de viajes de la Cámara", () => {
       financiadoPor: "Cámara de Diputados",
       financiadorTipo: "fiscal",
       periodo: "2026-05",
+      fechaSalida: null,
+      fechaRegreso: null,
+      duracionDias: null,
+      grupoVisual: GRUPO_VISUAL.MISION_INTERNACIONAL,
+      url: null,
       atribucion: { method: "name_sequence_match", confidence: 0.9 },
     });
     expect(registros[0].fuentes).toHaveLength(1);
+    expect(registros[0].fuentes[0].url).toBeNull();
     expect(registros[0].values).toEqual({
       "Sujeto Pasivo": "Juan Pérez",
       Destino: "Brasil",
@@ -101,6 +109,19 @@ describe("parser de viajes de la Cámara", () => {
   it("falla explícitamente si no hay tabla con las columnas esperadas", () => {
     expect(() => parseTablaViajesCamara("<html><table><tr><td>otra cosa</td></tr></table></html>"))
       .toThrow("CAMARA_VIAJES_TABLE_NOT_FOUND");
+  });
+
+  it("usa el enlace del registro cuando la fila lo publica y null en caso contrario", () => {
+    const htmlConEnlace = HTML.replace(
+      "<td>Reunión bilateral</td>",
+      '<td><a href="/transparencia/viaje.aspx?prmId=42">Reunión bilateral</a></td>',
+    );
+    const { registros } = parseTablaViajesCamara(htmlConEnlace);
+    expect(registros[0].url).toBe("https://www.camara.cl/transparencia/viaje.aspx?prmId=42");
+    expect(registros[0].fuentes[0].url).toBe(registros[0].url);
+    expect(registros[1].url).toBeNull();
+    expect(urlRegistroCamara('<a href="javascript:void(0)">x</a>', "https://www.camara.cl/")).toBeNull();
+    expect(urlRegistroCamara("<td>sin enlace</td>", "https://www.camara.cl/")).toBeNull();
   });
 });
 

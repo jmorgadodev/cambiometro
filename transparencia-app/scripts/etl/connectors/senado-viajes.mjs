@@ -55,6 +55,15 @@ export const ESTADO_MONTO = Object.freeze({
   RESERVADO: "reservado",
   INFORMADO: "informado",
 });
+/** Agrupación visual del panel: nunca mezcla un pasaje con un viaje ni un viático con un costo total. */
+export const GRUPO_VISUAL = Object.freeze({
+  MISION_INTERNACIONAL: "mision_internacional",
+  VIAJE_NACIONAL: "viaje_nacional",
+  PASAJE_AEREO: "pasaje_aereo",
+  VIATICO: "viatico",
+  REGISTRO_LOBBY: "registro_lobby",
+  OTRO: "otro",
+});
 
 const USER_AGENT = "Cambiometro-ETL/1.0 (+https://cambiometro.impulsacv.cl)";
 const REQUEST_TIMEOUT_MS = 30_000;
@@ -110,6 +119,76 @@ export function periodoDesde({ fecha = "", ano, mes } = {}) {
     return `${anno}-${String(mess).padStart(2, "0")}`;
   }
   return null;
+}
+
+/** Sólo una fecha calendario completa y plausible se considera válida. */
+export function fechaCompletaValida(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(value ?? ""))) return null;
+  const [anno, mes, dia] = String(value).split("-").map(Number);
+  if (anno < 1900 || anno > new Date().getUTCFullYear() + 1) return null;
+  const fechaUTC = new Date(Date.UTC(anno, mes - 1, dia));
+  if (fechaUTC.getUTCFullYear() !== anno || fechaUTC.getUTCMonth() !== mes - 1 || fechaUTC.getUTCDate() !== dia) return null;
+  return String(value);
+}
+
+/**
+ * Campos cronológicos derivados. La duración es inclusiva (días calendario
+ * cubiertos) y sólo existe si ambas fechas son válidas y salida <= regreso.
+ * `fecha` se conserva intacta: los valores inválidos de la fuente no se
+ * reescriben, simplemente no generan rango.
+ */
+export function datosCronologicos({ fecha, fechaRegreso } = {}) {
+  const fechaSalida = fechaCompletaValida(fecha);
+  const regreso = fechaCompletaValida(fechaRegreso);
+  if (!fechaSalida || !regreso || fechaSalida > regreso) {
+    return { fechaSalida: null, fechaRegreso: null, duracionDias: null };
+  }
+  const duracionDias = Math.round((Date.parse(regreso) - Date.parse(fechaSalida)) / 86_400_000) + 1;
+  return { fechaSalida, fechaRegreso: regreso, duracionDias };
+}
+
+/** Derivado de tipo + naturaleza del monto, sin cruzar categorías. */
+export function grupoVisualViaje({ tipo, naturalezaMonto } = {}) {
+  if (tipo === TIPO_VIAJE.PASAJE_AEREO_NACIONAL) return GRUPO_VISUAL.PASAJE_AEREO;
+  if (tipo === TIPO_VIAJE.MISION_INTERNACIONAL) return GRUPO_VISUAL.MISION_INTERNACIONAL;
+  if (tipo === TIPO_VIAJE.VIAJE_TRANSPARENCIA_LOBBY) {
+    // Los viáticos del Senado llegan sin monto ('-') pero siguen siendo viáticos;
+    // un registro de lobby con costo total informado es otra categoría.
+    return [NATURALEZA_MONTO.VIATICO, NATURALEZA_MONTO.NO_INFORMADO].includes(naturalezaMonto)
+      ? GRUPO_VISUAL.VIATICO
+      : GRUPO_VISUAL.REGISTRO_LOBBY;
+  }
+  if (tipo === TIPO_VIAJE.OTRO_DESPLAZAMIENTO) {
+    return naturalezaMonto === NATURALEZA_MONTO.VIATICO ? GRUPO_VISUAL.VIATICO : GRUPO_VISUAL.VIAJE_NACIONAL;
+  }
+  return GRUPO_VISUAL.OTRO;
+}
+
+/** Ficha pública del API: el filtro por id devuelve exclusivamente ese registro. */
+export function urlFichaApiSenado(endpointUrl, id) {
+  if (!endpointUrl) return null;
+  const url = new URL(endpointUrl);
+  url.searchParams.set("filters[id][$eq]", String(id));
+  return url.toString();
+}
+
+/**
+ * El portal de tramitación (tipo=200) publica la tabla por año pero NO un
+ * enlace por fila ni un parámetro de registro verificable. No se fabrica una
+ * URL con un hash interno: cuando no hay enlace oficial la ficha queda sin url.
+ */
+export function urlFichaTramitacionSenado() {
+  return null;
+}
+
+/** Documento por año que realmente contiene la fila; es procedencia, no enlace de registro. */
+export function urlDocumentoViaticos(url = SENADO_VIATICOS_URL, anno = null) {
+  const objetivo = new URL(url);
+  if (anno !== null && anno !== undefined && anno !== "") {
+    objetivo.searchParams.set("anno", String(anno));
+    objetivo.searchParams.set("mesid", "0");
+  }
+  return objetivo.toString();
 }
 
 /* ------------------------------------------------------------- destinos */
@@ -395,22 +474,24 @@ export function normalizarMisionSenado(entry, { url = SENADO_MISIONES_URL } = {}
   const monto = parseMontoSenado(a.monto, { naturaleza: NATURALEZA_MONTO.COSTO_TOTAL, ausente: ESTADO_MONTO.NO_PUBLICADO });
   const destino = normalizarDestino(a.destino);
   const motivo = normalizarMotivo(a.objeto);
+  const fichaUrl = urlFichaApiSenado(url, id);
   return {
     id: `senado-misiones-${id}`,
     fuente: "senado_misiones",
-    fuentes: procedencia("senado_misiones", id, url),
+    fuentes: procedencia("senado_misiones", id, fichaUrl),
     duplicadoDe: [],
     matchNombre: normalizarMatchNombre(nombre),
     clavePersona: clavePersona(nombre),
     nombre,
     fecha,
-    fechaRegreso: normalizarFecha(a.fecha_regreso) || null,
+    ...datosCronologicos({ fecha, fechaRegreso: normalizarFecha(a.fecha_regreso) }),
     ...destino,
     ...motivo,
     // Alias de compatibilidad con el panel ya publicado.
     destino: destino.destinoOriginal,
     objeto: motivo.motivoOriginal,
     tipo: TIPO_VIAJE.MISION_INTERNACIONAL,
+    grupoVisual: GRUPO_VISUAL.MISION_INTERNACIONAL,
     naturalezaMonto: monto.naturalezaMonto,
     montoClp: monto.montoClp,
     montoEstado: monto.montoEstado,
@@ -419,7 +500,7 @@ export function normalizarMisionSenado(entry, { url = SENADO_MISIONES_URL } = {}
     financiadorTipo: "no_informado",
     gestionInvitacion: gestionInvitacionDesdeMotivo(motivo.motivoOriginal),
     periodo: periodoDesde({ fecha, ano: a.ano, mes: a.mes }),
-    url,
+    url: fichaUrl,
     // La fuente no publica identificador oficial de persona.
     atribucion: { method: "unlinked_no_official_identifier", confidence: 0 },
   };
@@ -441,22 +522,24 @@ export function normalizarPasajeSenado(entry, { url = SENADO_PASAJES_URL } = {})
     montoEstado: ESTADO_MONTO.NO_DISPONIBLE,
     naturalezaMonto: NATURALEZA_MONTO.PASAJE,
   };
+  const fichaUrl = urlFichaApiSenado(url, id);
   return {
     id: `senado-pasajes-${id}`,
     fuente: "senado_pasajes",
-    fuentes: procedencia("senado_pasajes", id, url),
+    fuentes: procedencia("senado_pasajes", id, fichaUrl),
     duplicadoDe: [],
     matchNombre: normalizarMatchNombre(nombre),
     clavePersona: clavePersona(nombre),
     nombre,
     fecha,
-    fechaRegreso: null,
+    ...datosCronologicos({ fecha, fechaRegreso: null }),
     ...destino,
     destino: destino.destinoOriginal,
     motivoOriginal: null,
     motivoExplicado: null,
     objeto: null,
     tipo: TIPO_VIAJE.PASAJE_AEREO_NACIONAL,
+    grupoVisual: GRUPO_VISUAL.PASAJE_AEREO,
     naturalezaMonto: monto.naturalezaMonto,
     montoClp: null,
     montoEstado: monto.montoEstado,
@@ -466,7 +549,7 @@ export function normalizarPasajeSenado(entry, { url = SENADO_PASAJES_URL } = {})
     gestionInvitacion: null,
     unidadEjecutora,
     periodo: periodoDesde({ fecha, ano: a.ano, mes: a.mes }),
-    url,
+    url: fichaUrl,
     atribucion: { method: "official_senate_executor_id", confidence: 0.99 },
   };
 }
@@ -509,6 +592,7 @@ function textoCelda(raw) {
  * eso se agrupa por cada `<tr>` capturado hasta el primer `</tr>`.
  */
 export function parseTablaViaticosSenado(html, { anno = null, url = SENADO_VIATICOS_URL } = {}) {
+  const documentoUrl = urlDocumentoViaticos(url, anno);
   const texto = String(html ?? "").replace(/<!--[\s\S]*?-->/g, " ");
   const tablas = [...texto.matchAll(/<table\b[^>]*>([\s\S]*?)<\/table>/gi)].map((match) => match[1]);
   const tabla = tablas.find((candidata) => /Pasajero/i.test(candidata) && /Monto en \$/i.test(candidata));
@@ -542,18 +626,19 @@ export function parseTablaViaticosSenado(html, { anno = null, url = SENADO_VIATI
     registros.push({
       id: `senado-viaticos-${hash}`,
       fuente: "senado_viaticos",
-      fuentes: procedencia("senado_viaticos", `${anno ?? "s"}-${hash}`, url),
+      fuentes: procedencia("senado_viaticos", `${anno ?? "s"}-${hash}`, documentoUrl),
       duplicadoDe: [],
       matchNombre: normalizarMatchNombre(nombre),
       clavePersona: clavePersona(nombre),
       nombre,
       fecha,
-      fechaRegreso: normalizarFecha(fechaRegreso) || null,
+      ...datosCronologicos({ fecha, fechaRegreso: normalizarFecha(fechaRegreso) }),
       ...destino,
       destino: destino.destinoOriginal,
       ...motivoNormalizado,
       objeto: motivoNormalizado.motivoOriginal,
       tipo: TIPO_VIAJE.VIAJE_TRANSPARENCIA_LOBBY,
+      grupoVisual: GRUPO_VISUAL.VIATICO,
       naturalezaMonto: monto.naturalezaMonto,
       montoClp: monto.montoClp,
       montoEstado: monto.montoEstado,
@@ -562,7 +647,8 @@ export function parseTablaViaticosSenado(html, { anno = null, url = SENADO_VIATI
       financiadorTipo: "no_informado",
       gestionInvitacion: gestionInvitacionDesdeMotivo(motivoNormalizado.motivoOriginal),
       periodo: periodoDesde({ fecha }),
-      url,
+      // La tabla por año es la procedencia; no hay enlace oficial por fila.
+      url: urlFichaTramitacionSenado(),
       atribucion: { method: "unlinked_no_official_identifier", confidence: 0 },
       values: {
         Pasajero: nombre,
@@ -574,7 +660,7 @@ export function parseTablaViaticosSenado(html, { anno = null, url = SENADO_VIATI
       },
     });
   }
-  return { registros, columnasOriginales, url, anno };
+  return { registros, columnasOriginales, url: documentoUrl, anno };
 }
 
 export async function fetchViaticosSenado({
@@ -678,6 +764,9 @@ export function deduplicarRegistros(records) {
     });
     canon.duplicadoDe = absorbidos.map((record) => record.id);
     canon.montosPorFuente = grupo.flatMap(montosDe);
+    // El enlace del hecho es el del registro canónico; si esa procedencia no
+    // publica enlace directo, se usa el de otra procedencia del mismo hecho.
+    canon.url = grupo.map((record) => record.url ?? null).find(Boolean) ?? null;
 
     const tipos = new Set(grupo.map((record) => record.tipo));
     canon.tipo = PRIORIDAD_TIPO.find((tipo) => tipos.has(tipo)) ?? TIPO_VIAJE.OTRO_DESPLAZAMIENTO;
@@ -689,6 +778,14 @@ export function deduplicarRegistros(records) {
     canon.montoClp = principal?.montoClp ?? null;
     canon.montoEstado = principal?.montoEstado
       ?? (canon.tipo === TIPO_VIAJE.PASAJE_AEREO_NACIONAL ? ESTADO_MONTO.NO_DISPONIBLE : ESTADO_MONTO.NO_PUBLICADO);
+    canon.grupoVisual = grupoVisualViaje(canon);
+    const conRango = grupo.find((record) =>
+      record.fechaSalida && record.fechaRegreso && typeof record.duracionDias === "number");
+    if (conRango && !(canon.fechaSalida && canon.fechaRegreso)) {
+      canon.fechaSalida = conRango.fechaSalida;
+      canon.fechaRegreso = conRango.fechaRegreso;
+      canon.duracionDias = conRango.duracionDias;
+    }
 
     canon.financiador = grupo.map((record) => record.financiador).find(Boolean) ?? null;
     canon.financiadoPor = canon.financiador;

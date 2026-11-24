@@ -3,6 +3,8 @@ import {
   compararDeclaraciones,
   declaracionPorId,
   declaracionesParaPolitico,
+  campoOriginal,
+  categoriasSinInformacion,
   normalizarNombreProbidad,
   probidadParaPolitico,
   REGISTROS_PROBIDAD,
@@ -74,7 +76,7 @@ describe("dataset local de patrimonio declarado", () => {
     for (const patron of [
       /"run"\s*:/i, /"rut"\s*:/i, /"rutPersona"\s*:/i, /"domicilio"\s*:/i,
       /"direccion"\s*:/i, /"placaPatente"\s*:/i, /"datosParientes"\s*:/i,
-      /"datosDelConyuge"\s*:/i, /"otrosAntecedentes"\s*:/i, /"fechaNacimiento"\s*:/i,
+      /"datosDelConyuge"\s*:/i, /"fechaNacimiento"\s*:/i,
       /15618732/i, /CORNEJO/i, /MARCO ANTONIO HERNANDEZ/i,
     ]) {
       expect(serialized).not.toMatch(patron);
@@ -87,6 +89,45 @@ describe("dataset local de patrimonio declarado", () => {
       }
       expect(JSON.stringify(registro.conyuge)).not.toMatch(/nombre|apellido/i);
     }
+  });
+
+  it("conserva la categoría otrosAntecedentes aunque esté vacía, saneada", () => {
+    const fabiola = declaracionPorId("1728443")!;
+    expect(fabiola.otrosAntecedentes).toHaveLength(2);
+    expect(fabiola.otrosAntecedentes.every((item) => typeof item.descripcion === "string")).toBe(true);
+    expect(fabiola.otrosAntecedentes.some((item) => item.requiereRevision === true)).toBe(true);
+    expect(JSON.stringify(fabiola.otrosAntecedentes)).not.toMatch(/\b\d{1,3}\.\d{3}\.\d{3}-[\dkK]\b/);
+    expect(JSON.stringify(fabiola.otrosAntecedentes)).not.toMatch(/FABIOLA|CAMPILLAI|ROJAS/i);
+
+    const sinAntecedentes = REGISTROS_PROBIDAD.find((item) =>
+      item.otrosAntecedentes.every((antecedente) => antecedente.descripcion === null));
+    expect(sinAntecedentes).toBeDefined();
+    expect(sinAntecedentes!.otrosAntecedentes[0]).toMatchObject({ estado: "sin_informacion_declarada" });
+  });
+
+  it("publica fechaAsuncion y fechaAdquisicion sin reinterpretar la fuente", () => {
+    const fabiola = declaracionPorId("1728443")!;
+    expect(fabiola.fechaAsuncion).toEqual({ valor: "2022-03-11", estado: null });
+    expect(fabiola.activos.bienesInmueblesChile[0].fechaAdquisicion)
+      .toEqual({ valor: "2014-02-17", estado: null });
+    expect(fabiola.activos.vehiculosMotorizados[0].fechaAdquisicion)
+      .toEqual({ valor: null, estado: "sin_informacion_declarada" });
+    expect(fabiola.activos.derechosAccionesChile.every((item) => "fechaAdquisicion" in item)).toBe(true);
+  });
+
+  it("categoriasSinInformacion y campoOriginal dan trazabilidad sin perder categorías", () => {
+    const fabiola = declaracionPorId("1728443")!;
+    const vacias = categoriasSinInformacion(fabiola);
+    expect(vacias).toContain("derechosAccionesChile");
+    expect(vacias).not.toContain("actividades");
+    expect(vacias).not.toContain("bienesInmueblesChile");
+    expect(vacias).not.toContain("vehiculosMotorizados");
+    expect(categoriasSinInformacion(fabiola, "declarante")).toContain("actividades");
+    expect(categoriasSinInformacion(fabiola, "conyuge")).not.toContain("actividades");
+    expect(campoOriginal("activos.bienesInmueblesChile[0].avaluoFiscal.valor"))
+      .toBe("Bienes_Inmuebles_Situados_En_Chile[0].Avaluo_Fiscal");
+    expect(campoOriginal("pasivos.montoGlobal.valor")).toBe("Monto_Global_Pesos");
+    expect(campoOriginal("pasivos.deudas[0].monto.valor")).toBe("Individualiza_Deudas[0].Monto_Adeudado_Pesos");
   });
 
   it("todo monto declara tipoMonto y todo monto ausente declara estado, nunca cero", () => {
