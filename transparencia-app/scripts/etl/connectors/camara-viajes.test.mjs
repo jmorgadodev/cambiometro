@@ -1,5 +1,15 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fetchViajesCamara, parseMontoCamara, parseTablaViajesCamara } from "./camara-viajes.mjs";
+import {
+  ESTADO_MONTO,
+  NATURALEZA_MONTO,
+  TIPO_VIAJE,
+} from "./senado-viajes.mjs";
+import {
+  clasificarTipoCamara,
+  fetchViajesCamara,
+  parseMontoCamara,
+  parseTablaViajesCamara,
+} from "./camara-viajes.mjs";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -14,8 +24,12 @@ const HTML = `<!DOCTYPE html><html><body>
     <td>Reunión bilateral</td><td>Cámara de Diputados</td><td>$ 1.234.567</td>
   </tr>
   <tr>
-    <td>María González</td><td>Chile</td><td>03/04/2026</td><td>Pasaje aéreo</td>
-    <td>Visita distrital</td><td>Cámara de Diputados</td><td>-</td>
+    <td>María González</td><td>ARI</td><td>03/04/2026</td><td>Pasaje aéreo</td>
+    <td>Visita distrital</td><td>Fundación Privada</td><td>-</td>
+  </tr>
+  <tr>
+    <td>Ana Muñoz</td><td>Suiza</td><td>11/03/2026</td><td>Misión oficial</td>
+    <td>CONFERENCIA INTERNACIONAL DEL TRABAJO OIT</td><td>Organización Internacional del Trabajo</td><td>$ 0</td>
   </tr>
 </table></body></html>`;
 
@@ -25,21 +39,27 @@ describe("parser de viajes de la Cámara", () => {
     expect(columnasOriginales).toEqual([
       "Sujeto Pasivo", "Destino", "Fecha", "Tipo", "Objeto", "Financiado por", "Costo total ($)",
     ]);
-    expect(registros).toHaveLength(2);
+    expect(registros).toHaveLength(3);
     expect(registros[0]).toMatchObject({
       fuente: "camara_viajes",
       matchNombre: "juan perez",
       nombre: "Juan Pérez",
       fecha: "2026-05-12",
-      destino: "Brasil",
-      tipo: "Misión oficial",
-      objeto: "Reunión bilateral",
-      financiadoPor: "Cámara de Diputados",
+      destinoOriginal: "Brasil",
+      destinoNormalizado: "Brasil",
+      precisionDestino: "pais",
+      motivoOriginal: "Reunión bilateral",
+      tipo: TIPO_VIAJE.MISION_INTERNACIONAL,
+      naturalezaMonto: NATURALEZA_MONTO.COSTO_TOTAL,
       montoClp: 1234567,
-      montoEstado: "publicado",
+      montoEstado: ESTADO_MONTO.INFORMADO,
+      financiador: "Cámara de Diputados",
+      financiadoPor: "Cámara de Diputados",
+      financiadorTipo: "fiscal",
       periodo: "2026-05",
       atribucion: { method: "name_sequence_match", confidence: 0.9 },
     });
+    expect(registros[0].fuentes).toHaveLength(1);
     expect(registros[0].values).toEqual({
       "Sujeto Pasivo": "Juan Pérez",
       Destino: "Brasil",
@@ -51,13 +71,31 @@ describe("parser de viajes de la Cámara", () => {
     });
   });
 
-  it("no publicado no es cero", () => {
-    expect(parseMontoCamara("$ 1.234.567")).toEqual({ montoClp: 1234567, montoEstado: "publicado" });
-    expect(parseMontoCamara("0")).toEqual({ montoClp: 0, montoEstado: "publicado" });
-    expect(parseMontoCamara("-")).toEqual({ montoClp: null, montoEstado: "no_publicado" });
-    expect(parseMontoCamara("No informado")).toEqual({ montoClp: null, montoEstado: "no_publicado" });
+  it("el monto es costo total de la Cámara: cero explícito, no publicado y reservado", () => {
+    expect(parseMontoCamara("$ 1.234.567")).toEqual({
+      montoClp: 1234567, montoEstado: ESTADO_MONTO.INFORMADO, naturalezaMonto: NATURALEZA_MONTO.COSTO_TOTAL,
+    });
+    expect(parseMontoCamara("$ 0")).toMatchObject({ montoClp: 0, montoEstado: ESTADO_MONTO.INFORMADO_CERO });
+    expect(parseMontoCamara("-")).toMatchObject({ montoClp: null, montoEstado: ESTADO_MONTO.NO_PUBLICADO });
+    expect(parseMontoCamara("No informado")).toMatchObject({ montoClp: null, montoEstado: ESTADO_MONTO.NO_PUBLICADO });
+    expect(parseMontoCamara("Reservado")).toMatchObject({ montoClp: null, montoEstado: ESTADO_MONTO.RESERVADO });
     const { registros } = parseTablaViajesCamara(HTML);
-    expect(registros[1]).toMatchObject({ montoClp: null, montoEstado: "no_publicado" });
+    expect(registros[1]).toMatchObject({ montoClp: null, montoEstado: ESTADO_MONTO.NO_PUBLICADO });
+    expect(registros[2]).toMatchObject({ montoClp: 0, montoEstado: ESTADO_MONTO.INFORMADO_CERO });
+  });
+
+  it("separa pasajes de misiones y no presenta financiador externo como gasto fiscal", () => {
+    const { registros } = parseTablaViajesCamara(HTML);
+    expect(registros[1]).toMatchObject({
+      tipo: TIPO_VIAJE.PASAJE_AEREO_NACIONAL,
+      destinoNormalizado: "Arica",
+      precisionDestino: "ciudad",
+      financiador: "Fundación Privada",
+      financiadorTipo: "externo",
+    });
+    expect(registros[2].motivoExplicado).toContain("Organización Internacional del Trabajo");
+    expect(registros[2].financiadorTipo).toBe("externo");
+    expect(clasificarTipoCamara("Viaje de lobby", "Chile")).toBe(TIPO_VIAJE.VIAJE_TRANSPARENCIA_LOBBY);
   });
 
   it("falla explícitamente si no hay tabla con las columnas esperadas", () => {
@@ -70,7 +108,7 @@ describe("acceso a la fuente de la Cámara", () => {
   it("descarga y parsea la tabla cuando la fuente responde", async () => {
     vi.stubGlobal("fetch", async () => new Response(HTML, { status: 200 }));
     const respuesta = await fetchViajesCamara();
-    expect(respuesta.registros).toHaveLength(2);
+    expect(respuesta.registros).toHaveLength(3);
     expect(respuesta.url).toBe("https://www.camara.cl/transparencia/listadodeviajes.aspx");
   });
 

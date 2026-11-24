@@ -10,6 +10,8 @@ import { authoritySections } from "./authority-profile";
 describe("contenido verificable de la ficha política", () => {
   const page = readFileSync(resolve("app/politico/[id]/page.tsx"), "utf8");
   const css = readFileSync(resolve("components/politico/AuthorityProfile.module.css"), "utf8");
+  const all = authoritySections();
+  const resumen = page.slice(page.indexOf("resumen: ("), page.indexOf("gastos: ("));
 
   it("muestra los nombres y cargos publicados del personal de apoyo con orden alfabetico", () => {
     const personalComp = readFileSync(resolve("components/PersonalApoyoMensual.tsx"), "utf8");
@@ -19,13 +21,10 @@ describe("contenido verificable de la ficha política", () => {
     expect(personalComp).toContain("localeCompare");
   });
 
-
-
   it("conserva todos los detalles como contenido de servidor y ofrece enlaces a sus paneles", () => {
-    const sections=authoritySections({hasElectionData:true,hasExternalAdvisories:true,hasProbidad:true,hasViajes:true});
-    const content=Object.fromEntries(sections.map(s=>[s.id,createElement("div",{id:s.href.slice(1)},"Detalle de "+s.label)]));
-    const html=renderToStaticMarkup(createElement(AuthorityProfile,{sections,content}));
-    for(const section of sections){
+    const content=Object.fromEntries(all.map(s=>[s.id,createElement("div",{id:s.href.slice(1)},"Detalle de "+s.label)]));
+    const html=renderToStaticMarkup(createElement(AuthorityProfile,{sections:all,content}));
+    for(const section of all){
       expect(html.includes(`href="${section.href}"`)).toBe(true);
       expect(html.includes("Detalle de "+section.label)).toBe(true);
     }
@@ -38,86 +37,94 @@ describe("contenido verificable de la ficha política", () => {
 
     expect(page.includes("AuthorityProfile")).toBe(true);
     expect(page).toContain('className="politico-editorial-profile"');
+    expect(page).toContain("AuthorityProfileSummary");
     expect(page).toContain('id="seccion-gastos"');
     expect(page).toContain('id="seccion-asesores"');
     expect(page).toContain('id="seccion-votaciones"');
     expect(sectionNav).toContain("Gastos rendidos");
-    expect(sectionNav).toContain("Personal y asesores");
+    expect(sectionNav).toContain("Personal de apoyo");
+    expect(sectionNav).not.toContain("Personal y asesores");
     expect(css.includes(".navigation")).toBe(true);
   });
 
-  it("integra datos oficiales de Cámara en la ficha y presenta asesorías en un módulo separado", () => {
+  it("integra datos oficiales de Cámara sin duplicar el módulo de asesorías en la página", () => {
     const chamberProfile = readFileSync(resolve("components/politico/CamaraOfficialProfileDetails.tsx"), "utf8");
-    const chamberRecords = readFileSync(resolve("components/politico/CamaraTransparencyDetails.tsx"), "utf8");
     expect(page).not.toContain("Ficha oficial de la Cámara");
     expect(page).toContain("fichaCamara:");
-    expect(page).toContain("CamaraTransparencyDetails");
     expect(page).toContain("externalAdvisoryAmountsByPeriod");
+    expect(page).not.toContain("CamaraTransparencyDetails");
     expect(chamberProfile).toContain('label: "Comunas del distrito"');
     expect(chamberProfile).toContain('label: "Períodos parlamentarios publicados"');
     expect(chamberProfile).toContain("Partido publicado por Cámara");
     expect(chamberProfile).toContain("Contacto oficial");
-    expect(chamberRecords).toContain("asesoriaexterna.aspx");
-    expect(chamberRecords).toContain('id="asesorias-externas"');
-    expect(chamberRecords).toContain("subtotal publicado");
   });
 
-  it("no enlaza una sección electoral cuando la ficha no tiene votos publicados", () => {
-    const withoutElection = renderToStaticMarkup(createElement(AuthoritySectionNav, { hasElectionData: false }));
-    const withElection = renderToStaticMarkup(createElement(AuthoritySectionNav, { hasElectionData: true, hasExternalAdvisories: true }));
-
-    expect(withoutElection).not.toContain('href="#seccion-electoral"');
-    expect(withElection).toContain('href="#seccion-electoral"');
-    expect(withoutElection).not.toContain('href="#asesorias-externas"');
-    expect(withElection).toContain('href="#asesorias-externas"');
-    expect(withoutElection).toContain('href="#seccion-gastos"');
+  it("muestra siempre ocho apartados y ningún enlace a secciones eliminadas", () => {
+    const navHtml = renderToStaticMarkup(createElement(AuthoritySectionNav, {}));
+    for (const section of all) expect(navHtml).toContain(`href="${section.href}"`);
+    expect(navHtml).not.toContain('href="#seccion-electoral"');
+    expect(navHtml).not.toContain('href="#dieta-parlamentaria"');
+    expect(navHtml).not.toContain('href="#seccion-trayectoria"');
+    expect(navHtml).not.toContain("Militancia");
+    expect(renderToStaticMarkup(createElement(AuthoritySectionNav, { hasElectionData: false }))).toBe(navHtml);
   });
 
-  it("incorpora los paneles de patrimonio y viajes con sus anclas y salvaguardas", () => {
-    const probidadComp = readFileSync(resolve("components/politico/AuthorityProbidad.tsx"), "utf8");
-    const viajesComp = readFileSync(resolve("components/politico/AuthorityViajes.tsx"), "utf8");
+  it("integra dieta, resultado electoral y afiliación como tarjetas compactas del resumen", () => {
+    expect(resumen).toContain("Afiliación política registrada");
+    expect(resumen).toContain("pol.militancias");
+    expect(resumen).toContain("Fuente: nómina parlamentaria oficial");
+    expect(resumen).toContain('id="dieta-parlamentaria"');
+    expect(resumen).toContain("FUENTE_REMUNERACIONES.url");
+    expect(resumen).toContain("formatPublishedMonth(remuneracion.mes)");
+    expect(resumen).toContain('id="seccion-electoral"');
+    expect(resumen).toContain("Fuente: SERVEL");
+    expect(resumen).toContain("2025");
+    expect(resumen).not.toContain("gastosTotales");
+    expect(page).not.toContain("Militancias y Períodos");
+  });
 
-    expect(page).toContain("probidadParaPolitico");
-    expect(page).toContain("viajesParaPolitico");
-    expect(page).toContain("hasProbidad:");
-    expect(page).toContain("hasViajes:");
+  it("elimina el timeline y el bloque de trayectoria de la ficha", () => {
+    expect(page).not.toContain("PoliticoTimeline");
+    expect(page).not.toContain("getTimelineParaPolitico");
+    expect(page).not.toContain("#seccion-trayectoria");
+    expect(page).not.toContain('id="seccion-trayectoria"');
+    expect(page).not.toContain("antecedentes:");
+    expect(page).not.toContain("eleccion:");
+    expect(page).not.toContain("dieta:");
+  });
+
+  it("los tres paneles cargan sus propios datos y conservan sus anclas", () => {
+    expect(page).toContain('import AuthorityProbidad from "@/components/politico/AuthorityProbidad";');
+    expect(page).toContain('import AuthorityViajes from "@/components/politico/AuthorityViajes";');
+    expect(page).toContain('import AuthorityAsesorias from "@/components/politico/AuthorityAsesorias";');
     expect(page).toContain('id="seccion-probidad"');
     expect(page).toContain('id="seccion-viajes"');
-    expect(page).toContain("<AuthorityProbidad");
-    expect(page).toContain("<AuthorityViajes");
-    // La tarjeta DIP se trasladó desde Antecedentes al panel de patrimonio.
-    expect(page).not.toContain('id="declaracion-probidad"');
-
-    expect(probidadComp).toContain('id="declaracion-probidad"');
-    expect(probidadComp).toContain("Fecha de la declaración");
-    expect(probidadComp).toContain("Neto derivado (cálculo propio)");
-    expect(probidadComp).toContain("RESERVADO");
-    expect(probidadComp).toContain("familiares");
-    expect(probidadComp).toContain("No publicado por la fuente");
-    expect(probidadComp).toContain("Buscar en el portal oficial de InfoProbidad");
-    expect(probidadComp).toContain("no acredita que la persona carezca de declaración");
-
-    expect(viajesComp).toContain('id="viajes-misiones"');
-    expect(viajesComp).toContain('id="seccion-viajes-misiones"');
-    expect(viajesComp).toContain("No publicado por la fuente");
-    expect(viajesComp).toContain("no es el valor del pasaje");
-    expect(viajesComp).toContain("montosCompletos === false");
+    expect(page).toContain('id="asesorias-externas"');
+    expect(page).toContain("<AuthorityProbidad nombreCompleto={pol.nombre_completo} />");
+    expect(page).toContain("<AuthorityViajes nombreCompleto={pol.nombre_completo} />");
+    expect(page).toContain("<AuthorityAsesorias nombreCompleto={pol.nombre_completo} />");
+    expect(page).not.toContain("registro={probidad}");
+    expect(page).not.toContain("registros={viajes}");
+    expect(page).not.toContain("urlPortalOficial");
+    expect(page).not.toContain("probidadParaPolitico");
+    expect(page).not.toContain("viajesParaPolitico");
   });
 
-  it("muestra las anclas de los paneles nuevos sólo cuando hay datos que los sustenten", () => {
-    const withData=authoritySections({hasElectionData:true,hasProbidad:true,hasViajes:true});
-    const withoutData=authoritySections({hasElectionData:true});
-    expect(withData.map(s=>s.id)).toContain("probidad");
-    expect(withData.map(s=>s.id)).toContain("viajes");
-    expect(withoutData.some(s=>s.id==="probidad"||s.id==="viajes")).toBe(false);
+  it("mantiene los anclas de patrimonio, viajes y asesorías con o sin datos previos", () => {
+    const content=Object.fromEntries(all.map(s=>[s.id,createElement("div",{id:s.href.slice(1)},"Contenido de "+s.label)]));
+    const html=renderToStaticMarkup(createElement(AuthorityProfile,{sections:all,content}));
+    expect(html).toContain('href="#seccion-probidad"');
+    expect(html).toContain('href="#seccion-viajes"');
+    expect(html).toContain('href="#asesorias-externas"');
+    expect(all.some(s=>s.id==="probidad")).toBe(true);
+    expect(all.some(s=>s.id==="viajes")).toBe(true);
+    expect(all.some(s=>s.id==="asesorias")).toBe(true);
+  });
 
-    const content=Object.fromEntries(withData.map(s=>[s.id,createElement("div",{id:s.href.slice(1)},"Contenido de "+s.label)]));
-    const htmlWith=renderToStaticMarkup(createElement(AuthorityProfile,{sections:withData,content}));
-    expect(htmlWith).toContain('href="#seccion-probidad"');
-    expect(htmlWith).toContain('href="#seccion-viajes"');
-
-    const htmlWithout=renderToStaticMarkup(createElement(AuthoritySectionNav,{hasElectionData:true}));
-    expect(htmlWithout).not.toContain('href="#seccion-probidad"');
-    expect(htmlWithout).not.toContain('href="#seccion-viajes"');
+  it("deja la carga de datos de los paneles a sus propios componentes", () => {
+    const probidadComp = readFileSync(resolve("components/politico/AuthorityProbidad.tsx"), "utf8");
+    const viajesComp = readFileSync(resolve("components/politico/AuthorityViajes.tsx"), "utf8");
+    expect(probidadComp).toContain("nombreCompleto");
+    expect(viajesComp).toContain("nombreCompleto");
   });
 });

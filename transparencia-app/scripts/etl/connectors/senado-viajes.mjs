@@ -1,30 +1,73 @@
 /**
- * Misiones al extranjero y pasajes aéreos nacionales publicados por el Senado.
+ * Viajes del Senado: misiones al extranjero, pasajes aéreos nacionales y el
+ * detalle de viáticos publicado por el portal de transparencia (tipo=200).
  *
- * Fuentes oficiales (Strapi, web-back.senado.cl):
- * - foreign-missions   → 1.591 misiones. `monto` es entero o "-" en registros antiguos.
- * - domestic-air-tickets → 26.703 pasajes. NO publica monto. NO publicar `ip`/`usuario`.
+ * Fuentes oficiales:
+ * - foreign-missions    → misión internacional. `monto` es entero o "-" en filas antiguas.
+ * - domestic-air-tickets → pasaje aéreo nacional. NO publica monto.
+ * - tramitación tipo=200 → "Detalle de viáticos". El monto es VIÁTICO, nunca costo total.
  *
- * Reglas semánticas (revocación de la exclusión del 24-11-2026):
- * - El monto de una misión jamás se usa como valor de un pasaje, ni al revés.
- * - Un monto "-"/ausente/no entero se conserva como `null` con `montoEstado: 'no_publicado'`.
- * - Las misiones no traen ID oficial de persona: su atribución es nominal sin vínculo (confidence 0).
- * - Los pasajes sí traen `unidad_ejecutora` oficial: atribución por ejecutor (confidence 0.99).
+ * Reglas semánticas:
+ * - Un pasaje jamás se cuenta como misión; los grupos "pasaje" y "viaje" nunca se deduplican entre sí.
+ * - `-`/ausente/no entero nunca es cero. El cero real sólo se informa si la fuente lo escribe.
+ * - `destinoNormalizado` no inventa ciudad: país sensible → precision 'pais'.
+ * - `motivoExplicado` no inventa objetivos: normaliza mayúsculas y expande siglas conocidas.
+ * - Nunca se publican `ip` ni `usuario`: los registros se construyen campo por campo.
+ *
+ * Los catálogos y la deduplicación viven aquí para que el conector de la Cámara
+ * y el script de construcción usen exactamente las mismas reglas.
  */
+
+import { createHash } from "node:crypto";
 
 const API_BASE = "https://web-back.senado.cl";
 export const SENADO_MISIONES_URL = `${API_BASE}/api/transparency/foreign-missions`;
 export const SENADO_PASAJES_URL = `${API_BASE}/api/transparency/domestic-air-tickets`;
+export const SENADO_VIATICOS_URL = "https://tramitacion.senado.cl/appsenado/index.php?ac=informeTransparencia&mo=transparencia&tipo=200";
+/** 2018-2026 publican la tabla "Detalle de viáticos" con monto en $; 2006-2017 usan otro formato. */
+export const SENADO_VIATICOS_ANIOS = Object.freeze(
+  Array.from({ length: 9 }, (_, indice) => 2018 + indice),
+);
+export const SENADO_VIATICOS_ANIOS_NO_DISPONIBLES = Object.freeze(
+  Array.from({ length: 12 }, (_, indice) => 2006 + indice),
+);
+/** tipo=201 del mismo portal: pasajes nacionales; se documenta, no se incorpora al snapshot. */
+export const SENADO_PASAJES_NACIONALES_URL = "https://tramitacion.senado.cl/appsenado/index.php?ac=informeTransparencia&mo=transparencia&tipo=201";
+
+export const TIPO_VIAJE = Object.freeze({
+  MISION_INTERNACIONAL: "mision_internacional",
+  VIAJE_TRANSPARENCIA_LOBBY: "viaje_transparencia_lobby",
+  PASAJE_AEREO_NACIONAL: "pasaje_aereo_nacional",
+  OTRO_DESPLAZAMIENTO: "otro_desplazamiento",
+});
+export const NATURALEZA_MONTO = Object.freeze({
+  VIATICO: "viatico",
+  COSTO_TOTAL: "costo_total",
+  PASAJE: "pasaje",
+  ALOJAMIENTO: "alojamiento",
+  OTRO: "otro",
+  NO_INFORMADO: "no_informado",
+});
+export const ESTADO_MONTO = Object.freeze({
+  INFORMADO_CERO: "informado_cero",
+  NO_PUBLICADO: "no_publicado",
+  NO_DISPONIBLE: "no_disponible",
+  RESERVADO: "reservado",
+  INFORMADO: "informado",
+});
 
 const USER_AGENT = "Cambiometro-ETL/1.0 (+https://cambiometro.impulsacv.cl)";
 const REQUEST_TIMEOUT_MS = 30_000;
 const MAX_PAGES = 200;
 
-/** NFD, sin diacriticos, minusculas y espacios colapsados. */
+/* ------------------------------------------------------------------ texto */
+
+const DIACRITICOS = /[\u0300-\u036f]/g;
+
 export function normalizarMatchNombre(value) {
   return String(value ?? "")
     .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
+    .replace(DIACRITICOS, "")
     .toLowerCase()
     .replace(/\s+/g, " ")
     .trim();
@@ -37,6 +80,16 @@ export function nombreDesdeSenado({ nombre, appaterno, apmaterno } = {}) {
     .join(" ")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+/** El portal de tramitación escribe "APELLIDOS, NOMBRE"; la API, "NOMBRE APELLIDOS". */
+export function clavePersona(value) {
+  return normalizarMatchNombre(value)
+    .replace(/[^a-z\s]/g, " ")
+    .split(/\s+/)
+    .filter(Boolean)
+    .sort()
+    .join(" ");
 }
 
 /** Acepta YYYY-MM-DD y DD/MM/YYYY (formato chileno de la Cámara). */
@@ -59,23 +112,200 @@ export function periodoDesde({ fecha = "", ano, mes } = {}) {
   return null;
 }
 
+/* ------------------------------------------------------------- destinos */
+
+/** Clave de catálogo: sin tildes ni puntuación, en mayúsculas. */
+export function claveCatalogo(value) {
+  return String(value ?? "")
+    .normalize("NFD")
+    .replace(DIACRITICOS, "")
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, "");
+}
+
+/** Países verificables tal como los escribe el Senado (incluye alias históricos). */
+const PAISES = [
+  ["ALEMANIA", "Alemania"], ["ARGENTINA", "Argentina"], ["BELGICA", "Bélgica"],
+  ["BRASIL", "Brasil"], ["CANADA", "Canadá"], ["CHILE", "Chile"], ["CHINA", "China"],
+  ["CHINA,REP.POPULARHONGKONG", "China / Hong Kong"], ["COLOMBIA", "Colombia"],
+  ["COREA DEL SUR", "Corea del Sur"], ["COSTA RICA", "Costa Rica"], ["CUBA", "Cuba"],
+  ["DINAMARCA", "Dinamarca"], ["ECUADOR", "Ecuador"], ["EGIPTO", "Egipto"],
+  ["EE.UU.", "Estados Unidos"], ["ESTADOS UNIDOS", "Estados Unidos"], ["ESPANA", "España"],
+  ["FINLANDIA", "Finlandia"], ["FRANCIA", "Francia"], ["GRAN BRETAÑA", "Reino Unido"],
+  ["HONG KONG", "Hong Kong"], ["INDIA", "India"], ["INDONESIA", "Indonesia"],
+  ["IRLANDA", "Irlanda"], ["ISRAEL", "Israel"], ["ITALIA", "Italia"], ["JAPON", "Japón"],
+  ["MARRUECOS", "Marruecos"], ["MEXICO", "México"], ["NORUEGA", "Noruega"],
+  ["NUEVA ZELANDIA", "Nueva Zelanda"], ["PAISES BAJOS", "Países Bajos"], ["PANAMA", "Panamá"],
+  ["PARAGUAY", "Paraguay"], ["PERU", "Perú"], ["POLONIA", "Polonia"], ["PORTUGAL", "Portugal"],
+  ["REINO UNIDO", "Reino Unido"], ["SINGAPUR", "Singapur"], ["SUECIA", "Suecia"],
+  ["SUIZA", "Suiza"], ["TAILANDIA", "Tailandia"], ["TAIWAN", "Taiwán"], ["TURQUIA", "Turquía"],
+  ["URUGUAY", "Uruguay"], ["VENEZUELA", "Venezuela"], ["VIETNAM", "Vietnam"],
+];
+/** Códigos IATA chilenos verificables (aeropuertos de la ruta doméstica publicada). */
+const IATA = {
+  ARI: "Arica", BBA: "Balmaceda", CPO: "Copiapó", CCP: "Concepción",
+  IQQ: "Iquique", LSC: "La Serena", PMC: "Puerto Montt", PUQ: "Punta Arenas",
+  SCL: "Santiago", ZAL: "Valdivia", ZCO: "Temuco", ZOS: "Osorno",
+};
+const CIUDADES = [
+  ["ARICA", "Arica"], ["BUENOS AIRES", "Buenos Aires"], ["CONCEPCION", "Concepción"],
+  ["COPIAPO", "Copiapó"], ["CIUDAD DE MEXICO", "Ciudad de México"], ["GINEBRA", "Ginebra"],
+  ["IQUIQUE", "Iquique"], ["LA SERENA", "La Serena"], ["LONDRES", "Londres"],
+  ["MADRID", "Madrid"], ["NUEVA YORK", "Nueva York"], ["OSORNO", "Osorno"],
+  ["PARIS", "París"], ["PUERTO MONTT", "Puerto Montt"], ["PUNTA ARENAS", "Punta Arenas"],
+  ["SANTIAGO", "Santiago"], ["TEMUCO", "Temuco"], ["VALDIVIA", "Valdivia"],
+  ["WASHINGTON", "Washington"],
+];
+const PAISES_POR_CLAVE = new Map(PAISES.map(([clave, valor]) => [claveCatalogo(clave), valor]));
+const CIUDADES_POR_CLAVE = new Map(CIUDADES.map(([clave, valor]) => [claveCatalogo(clave), valor]));
+
+export function normalizarDestino(value) {
+  const destinoOriginal = String(value ?? "").trim() || null;
+  if (!destinoOriginal) {
+    return { destinoOriginal: null, destinoNormalizado: null, precisionDestino: "no_informado" };
+  }
+  const partes = destinoOriginal.split(/[\/:]+/).map((parte) => parte.trim()).filter(Boolean);
+  const ciudadesDeRuta = partes.map((parte) => {
+    const clave = claveCatalogo(parte);
+    return IATA[clave] ?? CIUDADES_POR_CLAVE.get(clave) ?? null;
+  });
+  if (partes.length > 1 && ciudadesDeRuta.every(Boolean)) {
+    return {
+      destinoOriginal,
+      destinoNormalizado: ciudadesDeRuta.join(" → "),
+      precisionDestino: "ruta",
+    };
+  }
+  if (partes.length === 1) {
+    const clave = claveCatalogo(partes[0]);
+    if (IATA[clave] || CIUDADES_POR_CLAVE.has(clave)) {
+      return { destinoOriginal, destinoNormalizado: IATA[clave] ?? CIUDADES_POR_CLAVE.get(clave), precisionDestino: "ciudad" };
+    }
+    if (PAISES_POR_CLAVE.has(clave)) {
+      return { destinoOriginal, destinoNormalizado: PAISES_POR_CLAVE.get(clave), precisionDestino: "pais" };
+    }
+  }
+  // Texto libre: se conserva sin inferir una ciudad que la fuente no dio.
+  return { destinoOriginal, destinoNormalizado: destinoOriginal, precisionDestino: "texto" };
+}
+
+/* -------------------------------------------------------------- motivos */
+
+export function claveMotivo(value) {
+  return String(value ?? "")
+    .normalize("NFD")
+    .replace(DIACRITICOS, "")
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, " ")
+    .trim();
+}
+
+const EXPLICACIONES = new Map([
+  ["EXAMEN PERIODICO UNIVERSAL DE CHILE ANTE EL CONSEJO DE DD HH",
+    "Participación en la evaluación periódica de derechos humanos de Chile ante el Consejo de Derechos Humanos"],
+  ["CONFERENCIA INTERNACIONAL DEL TRABAJO OIT",
+    "Conferencia Internacional del Trabajo de la Organización Internacional del Trabajo"],
+]);
+
+const SIGLAS = [
+  [/\bDD\.?\s*H\.?H\.?\b/gi, "Derechos Humanos"],
+  [/\bOIT\b/gi, "Organización Internacional del Trabajo"],
+  [/\bONU\b/gi, "Naciones Unidas"],
+  [/\bOEA\b/gi, "Organización de los Estados Americanos"],
+  [/\bUNICEF\b/gi, "Fondo de las Naciones Unidas para la Infancia"],
+  [/\bUNESCO\b/gi, "Organización de las Naciones Unidas para la Educación, la Ciencia y la Cultura"],
+  [/\bCEPAL\b/gi, "Comisión Económica para América Latina y el Caribe"],
+];
+
+const NOMBRES_PROPIOS = [
+  ...PAISES.map(([, valor]) => valor),
+  ...CIUDADES.map(([, valor]) => valor),
+  "Chile", "Consejo de Derechos Humanos", "Derechos Humanos", "Naciones Unidas",
+  "Organización de los Estados Americanos", "Organización Internacional del Trabajo",
+].sort((a, b) => b.length - a.length);
+
+const CORRECCIONES = [
+  [/\bInvitacion\b/gi, "Invitación"], [/\bReunion\b/gi, "Reunión"],
+  [/\bInformacion\b/gi, "Información"], [/\bCooperacion\b/gi, "Cooperación"],
+  [/\bOrganizacion\b/gi, "Organización"], [/\bPeriodico\b/gi, "Periódico"],
+  [/\bAmerica\b/gi, "América"], [/\bMexico\b/gi, "México"],
+];
+
+function esMayusculas(texto) {
+  const letras = String(texto).match(/[\p{L}]/gu) ?? [];
+  if (!letras.length) return false;
+  return letras.filter((letra) => letra === letra.toUpperCase()).length / letras.length > 0.8;
+}
+
+function capitalizarFrases(texto) {
+  return texto.replace(/(^|[.!?;:]\s+)(\p{L})/gu, (_, separador, letra) => separador + letra.toUpperCase());
+}
+
+function capitalizarNombresPropios(texto) {
+  let resultado = texto;
+  for (const nombre of NOMBRES_PROPIOS) {
+    const patron = new RegExp(`\\b${nombre.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "gi");
+    resultado = resultado.replace(patron, nombre);
+  }
+  for (const [patron, reemplazo] of CORRECCIONES) resultado = resultado.replace(patron, reemplazo);
+  return resultado;
+}
+
+export function gestionInvitacionDesdeMotivo(motivo) {
+  const coincidencia = String(motivo ?? "").match(/(INVITACI[OÓ]N|INVITADO|CONVITE)[^.;]{0,120}/i);
+  return coincidencia ? coincidencia[0].trim() : null;
+}
+
+export function normalizarMotivo(value) {
+  const motivoOriginal = String(value ?? "").trim() || null;
+  if (!motivoOriginal) return { motivoOriginal: null, motivoExplicado: null };
+  const clave = claveMotivo(motivoOriginal);
+  if (EXPLICACIONES.has(clave)) {
+    return { motivoOriginal, motivoExplicado: EXPLICACIONES.get(clave) };
+  }
+  let explicado = motivoOriginal;
+  for (const [patron, expansion] of SIGLAS) explicado = explicado.replace(patron, expansion);
+  if (esMayusculas(motivoOriginal)) {
+    explicado = capitalizarNombresPropios(capitalizarFrases(explicado.toLowerCase()));
+  }
+  return { motivoOriginal, motivoExplicado: explicado.trim() };
+}
+
+/* --------------------------------------------------------------- montos */
+
 /**
- * Sólo un entero no negativo es monto publicado. "-" (registros antiguos),
- * decimales, negativos y texto libre quedan como no publicado, nunca como cero.
+ * Sólo un entero no negativo es monto informado. "-" (filas antiguas),
+ * decimales, negativos y texto libre quedan sin monto, nunca como cero.
  */
-export function parseMontoSenado(value) {
+export function parseMontoSenado(value, { naturaleza = NATURALEZA_MONTO.COSTO_TOTAL, ausente = ESTADO_MONTO.NO_PUBLICADO } = {}) {
   if (typeof value === "number") {
-    return Number.isSafeInteger(value) && value >= 0
-      ? { montoClp: value, montoEstado: "publicado" }
-      : { montoClp: null, montoEstado: "no_publicado" };
+    if (Number.isSafeInteger(value) && value >= 0) {
+      return {
+        montoClp: value,
+        montoEstado: value === 0 ? ESTADO_MONTO.INFORMADO_CERO : ESTADO_MONTO.INFORMADO,
+        naturalezaMonto: naturaleza,
+      };
+    }
+    return { montoClp: null, montoEstado: ausente, naturalezaMonto: NATURALEZA_MONTO.NO_INFORMADO };
   }
   const texto = String(value ?? "").trim();
+  if (/^(reservado|informe reservado)$/i.test(texto)) {
+    return { montoClp: null, montoEstado: ESTADO_MONTO.RESERVADO, naturalezaMonto: NATURALEZA_MONTO.NO_INFORMADO };
+  }
   if (/^\d+$/.test(texto) || /^\d{1,3}(?:\.\d{3})+$/.test(texto)) {
     const monto = Number(texto.replace(/\./g, ""));
-    if (Number.isSafeInteger(monto)) return { montoClp: monto, montoEstado: "publicado" };
+    if (Number.isSafeInteger(monto)) {
+      return {
+        montoClp: monto,
+        montoEstado: monto === 0 ? ESTADO_MONTO.INFORMADO_CERO : ESTADO_MONTO.INFORMADO,
+        naturalezaMonto: naturaleza,
+      };
+    }
   }
-  return { montoClp: null, montoEstado: "no_publicado" };
+  return { montoClp: null, montoEstado: ausente, naturalezaMonto: NATURALEZA_MONTO.NO_INFORMADO };
 }
+
+/* ------------------------------------------------------------ transito */
 
 function attributesOf(entry) {
   if (entry && typeof entry === "object" && entry.attributes && typeof entry.attributes === "object") {
@@ -105,9 +335,8 @@ async function fetchJson(url, fetchImpl) {
 }
 
 /**
- * Recorre todas las páginas del endpoint. Falla explícitamente si el total
- * declarado por la fuente no coincide con las filas descargadas: nunca se
- * entregan resultados parciales como si fueran el universo completo.
+ * Recorre todas las páginas del endpoint y falla si el total declarado no
+ * coincide con las filas descargadas: nunca entrega resultados parciales.
  */
 export async function fetchPaginatedSenado({ endpointUrl, pageSize = 500, fetchImpl = fetch } = {}) {
   if (!endpointUrl) throw new Error("SENADO_VIAJES_URL_REQUIRED");
@@ -144,28 +373,54 @@ export async function fetchPaginatedSenado({ endpointUrl, pageSize = 500, fetchI
   return filas;
 }
 
+function procedencia(fuente, idFuente, url) {
+  return [{ fuente, idFuente: String(idFuente), url, duplicadoDe: null }];
+}
+
+function montoPorFuente(fuente, monto) {
+  return [{
+    fuente,
+    naturalezaMonto: monto.naturalezaMonto,
+    montoClp: monto.montoClp,
+    montoEstado: monto.montoEstado,
+  }];
+}
+
 export function normalizarMisionSenado(entry, { url = SENADO_MISIONES_URL } = {}) {
   const a = attributesOf(entry);
   const id = Number(entry?.id);
   if (!Number.isSafeInteger(id)) throw new Error("SENADO_MISION_ID_INVALID");
   const nombre = nombreDesdeSenado(a);
   const fecha = normalizarFecha(a.fecha_ida ?? a.fecha_regreso);
-  const { montoClp, montoEstado } = parseMontoSenado(a.monto);
+  const monto = parseMontoSenado(a.monto, { naturaleza: NATURALEZA_MONTO.COSTO_TOTAL, ausente: ESTADO_MONTO.NO_PUBLICADO });
+  const destino = normalizarDestino(a.destino);
+  const motivo = normalizarMotivo(a.objeto);
   return {
     id: `senado-misiones-${id}`,
     fuente: "senado_misiones",
+    fuentes: procedencia("senado_misiones", id, url),
+    duplicadoDe: [],
     matchNombre: normalizarMatchNombre(nombre),
+    clavePersona: clavePersona(nombre),
     nombre,
     fecha,
-    destino: String(a.destino ?? "").trim() || null,
-    objeto: String(a.objeto ?? "").trim() || null,
-    tipo: "Misión al extranjero",
-    financiadoPor: null,
-    montoClp,
-    montoEstado,
+    fechaRegreso: normalizarFecha(a.fecha_regreso) || null,
+    ...destino,
+    ...motivo,
+    // Alias de compatibilidad con el panel ya publicado.
+    destino: destino.destinoOriginal,
+    objeto: motivo.motivoOriginal,
+    tipo: TIPO_VIAJE.MISION_INTERNACIONAL,
+    naturalezaMonto: monto.naturalezaMonto,
+    montoClp: monto.montoClp,
+    montoEstado: monto.montoEstado,
+    montosPorFuente: montoPorFuente("senado_misiones", monto),
+    financiador: null,
+    financiadorTipo: "no_informado",
+    gestionInvitacion: gestionInvitacionDesdeMotivo(motivo.motivoOriginal),
     periodo: periodoDesde({ fecha, ano: a.ano, mes: a.mes }),
     url,
-    // La fuente no publica un identificador oficial de persona.
+    // La fuente no publica identificador oficial de persona.
     atribucion: { method: "unlinked_no_official_identifier", confidence: 0 },
   };
 }
@@ -176,23 +431,40 @@ export function normalizarPasajeSenado(entry, { url = SENADO_PASAJES_URL } = {})
   if (!Number.isSafeInteger(id)) throw new Error("SENADO_PASAJE_ID_INVALID");
   const nombre = nombreDesdeSenado(a);
   const fecha = normalizarFecha(a.fecha);
+  const destino = normalizarDestino(a.origendestino);
   const unidadEjecutora = Number.isSafeInteger(Number(a.unidad_ejecutora)) && a.unidad_ejecutora !== null && a.unidad_ejecutora !== ""
     ? Number(a.unidad_ejecutora)
     : null;
+  // La fuente no publica monto: el dato es 'no_disponible', nunca un cero ni un monto de misión.
+  const monto = {
+    montoClp: null,
+    montoEstado: ESTADO_MONTO.NO_DISPONIBLE,
+    naturalezaMonto: NATURALEZA_MONTO.PASAJE,
+  };
   return {
     id: `senado-pasajes-${id}`,
     fuente: "senado_pasajes",
+    fuentes: procedencia("senado_pasajes", id, url),
+    duplicadoDe: [],
     matchNombre: normalizarMatchNombre(nombre),
+    clavePersona: clavePersona(nombre),
     nombre,
     fecha,
-    destino: String(a.origendestino ?? "").trim() || null,
+    fechaRegreso: null,
+    ...destino,
+    destino: destino.destinoOriginal,
+    motivoOriginal: null,
+    motivoExplicado: null,
     objeto: null,
-    tipo: "Pasaje aéreo nacional",
-    financiadoPor: null,
-    unidadEjecutora,
-    // La fuente no publica monto: jamás se infiere desde una misión.
+    tipo: TIPO_VIAJE.PASAJE_AEREO_NACIONAL,
+    naturalezaMonto: monto.naturalezaMonto,
     montoClp: null,
-    montoEstado: "no_publicado",
+    montoEstado: monto.montoEstado,
+    montosPorFuente: montoPorFuente("senado_pasajes", monto),
+    financiador: null,
+    financiadorTipo: "no_informado",
+    gestionInvitacion: null,
+    unidadEjecutora,
     periodo: periodoDesde({ fecha, ano: a.ano, mes: a.mes }),
     url,
     atribucion: { method: "official_senate_executor_id", confidence: 0.99 },
@@ -207,4 +479,244 @@ export async function fetchMisionesSenado({ endpointUrl = SENADO_MISIONES_URL, p
 export async function fetchPasajesSenado({ endpointUrl = SENADO_PASAJES_URL, pageSize = 500, fetchImpl = fetch } = {}) {
   const filas = await fetchPaginatedSenado({ endpointUrl, pageSize, fetchImpl });
   return filas.map((fila) => normalizarPasajeSenado(fila, { url: endpointUrl }));
+}
+
+/* --------------------------------------------------------- viáticos HTML */
+
+const ENTIDADES = {
+  nbsp: " ", amp: "&", quot: '"', apos: "'", lt: "<", gt: ">",
+  aacute: "á", eacute: "é", iacute: "í", oacute: "ó", uacute: "ú",
+  ntilde: "ñ", uuml: "ü", deg: "°",
+};
+
+function textoCelda(raw) {
+  return String(raw ?? "")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&(#x[\da-f]+|#\d+|[a-z]+);/gi, (match, entidad) => {
+      if (entidad.startsWith("#")) {
+        const codigo = entidad[1].toLowerCase() === "x" ? parseInt(entidad.slice(2), 16) : Number(entidad.slice(1));
+        return Number.isSafeInteger(codigo) && codigo > 0 && codigo <= 0x10ffff ? String.fromCodePoint(codigo) : match;
+      }
+      return ENTIDADES[entidad.toLowerCase()] ?? match;
+    })
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * La tabla del portal tiene filas de pasajero (`<td colspan="6">`) seguidas de
+ * una fila de detalle con la primera celda vacía. El HTML está mal cerrado, por
+ * eso se agrupa por cada `<tr>` capturado hasta el primer `</tr>`.
+ */
+export function parseTablaViaticosSenado(html, { anno = null, url = SENADO_VIATICOS_URL } = {}) {
+  const texto = String(html ?? "").replace(/<!--[\s\S]*?-->/g, " ");
+  const tablas = [...texto.matchAll(/<table\b[^>]*>([\s\S]*?)<\/table>/gi)].map((match) => match[1]);
+  const tabla = tablas.find((candidata) => /Pasajero/i.test(candidata) && /Monto en \$/i.test(candidata));
+  if (!tabla) throw new Error("SENADO_VIATICOS_TABLE_NOT_FOUND");
+
+  const filas = [...tabla.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)].map((match) => match[1]);
+  const columnasOriginales = ["Pasajero", "Destino", "Fecha Ida", "Fecha Regreso", "Objeto del viaje", "Monto en $"];
+  const registros = [];
+  let pasajeroActual = null;
+
+  for (const fila of filas) {
+    const celdas = [...fila.matchAll(/<t[dh]\b([^>]*)>([\s\S]*?)<\/t[dh]>/gi)]
+      .map((match) => ({ atributos: match[1], texto: textoCelda(match[2]) }));
+    if (celdas.some((celda) => /Pasajero/i.test(celda.texto))) continue;
+    const indicePasajero = celdas.findIndex((celda) => /colspan\s*=\s*["']?6/i.test(celda.atributos));
+    if (indicePasajero >= 0 && celdas[indicePasajero].texto) pasajeroActual = celdas[indicePasajero].texto;
+    const datos = celdas.filter((_, indice) => indice !== indicePasajero).map((celda) => celda.texto);
+    if (datos.length < 6) continue;
+    const [pasajeroCelda, destinoOriginal, fechaIda, fechaRegreso, motivo, montoOriginal] = datos;
+    const nombre = (pasajeroActual && !pasajeroCelda ? pasajeroActual : pasajeroCelda || pasajeroActual || "");
+    const fecha = normalizarFecha(fechaIda);
+    if (!nombre || !destinoOriginal || !fecha) continue;
+
+    const monto = parseMontoSenado(montoOriginal, { naturaleza: NATURALEZA_MONTO.VIATICO, ausente: ESTADO_MONTO.NO_PUBLICADO });
+    const destino = normalizarDestino(destinoOriginal);
+    const motivoNormalizado = normalizarMotivo(motivo);
+    const hash = createHash("sha256")
+      .update([nombre, destinoOriginal, fecha, motivo].join("|"))
+      .digest("hex")
+      .slice(0, 16);
+    registros.push({
+      id: `senado-viaticos-${hash}`,
+      fuente: "senado_viaticos",
+      fuentes: procedencia("senado_viaticos", `${anno ?? "s"}-${hash}`, url),
+      duplicadoDe: [],
+      matchNombre: normalizarMatchNombre(nombre),
+      clavePersona: clavePersona(nombre),
+      nombre,
+      fecha,
+      fechaRegreso: normalizarFecha(fechaRegreso) || null,
+      ...destino,
+      destino: destino.destinoOriginal,
+      ...motivoNormalizado,
+      objeto: motivoNormalizado.motivoOriginal,
+      tipo: TIPO_VIAJE.VIAJE_TRANSPARENCIA_LOBBY,
+      naturalezaMonto: monto.naturalezaMonto,
+      montoClp: monto.montoClp,
+      montoEstado: monto.montoEstado,
+      montosPorFuente: montoPorFuente("senado_viaticos", monto),
+      financiador: null,
+      financiadorTipo: "no_informado",
+      gestionInvitacion: gestionInvitacionDesdeMotivo(motivoNormalizado.motivoOriginal),
+      periodo: periodoDesde({ fecha }),
+      url,
+      atribucion: { method: "unlinked_no_official_identifier", confidence: 0 },
+      values: {
+        Pasajero: nombre,
+        Destino: destinoOriginal,
+        "Fecha Ida": fechaIda,
+        "Fecha Regreso": fechaRegreso,
+        "Objeto del viaje": motivo,
+        "Monto en $": montoOriginal,
+      },
+    });
+  }
+  return { registros, columnasOriginales, url, anno };
+}
+
+export async function fetchViaticosSenado({
+  anios = SENADO_VIATICOS_ANIOS,
+  url = SENADO_VIATICOS_URL,
+  fetchImpl = fetch,
+} = {}) {
+  const registros = [];
+  const porAnio = {};
+  for (const anno of anios) {
+    const objetivo = new URL(url);
+    objetivo.searchParams.set("anno", String(anno));
+    objetivo.searchParams.set("mesid", "0");
+    const respuesta = await fetchImpl(objetivo.toString(), {
+      headers: { "User-Agent": USER_AGENT, Accept: "text/html,application/xhtml+xml" },
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+    if (respuesta.status === 403 || respuesta.status === 429) throw new Error(`SENADO_VIATICOS_BLOCKED:${respuesta.status}`);
+    if (!respuesta.ok) throw new Error(`SENADO_VIATICOS_HTTP:${respuesta.status}`);
+    const html = await respuesta.text();
+    if (/Attention Required!|cf-challenge|cf-error-details/i.test(html)) throw new Error("SENADO_VIATICOS_BLOCKED:challenge");
+    const pagina = parseTablaViaticosSenado(html, { anno, url: objetivo.toString() });
+    registros.push(...pagina.registros);
+    porAnio[anno] = pagina.registros.length;
+  }
+  return { registros, porAnio, anios: [...anios] };
+}
+
+/* ------------------------------------------------------------ dedupe */
+
+export function claveDeduplicacion(record) {
+  const persona = record.clavePersona || clavePersona(record.nombre);
+  const destino = claveCatalogo(record.destinoNormalizado ?? record.destinoOriginal ?? "");
+  const motivo = claveMotivo(record.motivoOriginal ?? record.objeto ?? "");
+  const grupo = record.tipo === TIPO_VIAJE.PASAJE_AEREO_NACIONAL ? "pasaje" : "viaje";
+  return [grupo, persona, String(record.fecha ?? ""), destino, motivo].join("|");
+}
+
+const PRIORIDAD_FUENTE = {
+  senado_misiones: 0,
+  camara_viajes: 1,
+  senado_pasajes: 2,
+  senado_viaticos: 3,
+};
+const PRIORIDAD_TIPO = [
+  TIPO_VIAJE.MISION_INTERNACIONAL,
+  TIPO_VIAJE.VIAJE_TRANSPARENCIA_LOBBY,
+  TIPO_VIAJE.OTRO_DESPLAZAMIENTO,
+  TIPO_VIAJE.PASAJE_AEREO_NACIONAL,
+];
+const PRIORIDAD_NATURALEZA = [
+  NATURALEZA_MONTO.VIATICO,
+  NATURALEZA_MONTO.COSTO_TOTAL,
+  NATURALEZA_MONTO.PASAJE,
+  NATURALEZA_MONTO.ALOJAMIENTO,
+  NATURALEZA_MONTO.OTRO,
+  NATURALEZA_MONTO.NO_INFORMADO,
+];
+
+function montosDe(record) {
+  if (Array.isArray(record.montosPorFuente) && record.montosPorFuente.length) return record.montosPorFuente;
+  return [{
+    fuente: record.fuente,
+    naturalezaMonto: record.naturalezaMonto ?? NATURALEZA_MONTO.NO_INFORMADO,
+    montoClp: record.montoClp ?? null,
+    montoEstado: record.montoEstado ?? ESTADO_MONTO.NO_PUBLICADO,
+  }];
+}
+
+/**
+ * Un registro por clave persona+fecha+destino+objeto. Se conservan todas las
+ * procedencias; los registros absorbidos se listan en `duplicadoDe` y sus
+ * fuentes quedan marcadas con el id del registro canónico.
+ */
+export function deduplicarRegistros(records) {
+  const entrada = Array.isArray(records) ? records : [];
+  const ordenados = [...entrada].sort((a, b) =>
+    (PRIORIDAD_FUENTE[a.fuente] ?? 99) - (PRIORIDAD_FUENTE[b.fuente] ?? 99)
+    || String(a.id).localeCompare(String(b.id)));
+  const grupos = new Map();
+  for (const record of ordenados) {
+    const clave = claveDeduplicacion(record);
+    if (!grupos.has(clave)) grupos.set(clave, []);
+    grupos.get(clave).push(record);
+  }
+
+  const unicos = [];
+  for (const grupo of grupos.values()) {
+    const canon = { ...grupo[0] };
+    const absorbidos = grupo.slice(1);
+    canon.fuentes = grupo.flatMap((record, indice) => {
+      const procedencias = record.fuentes?.length
+        ? record.fuentes
+        : [{ fuente: record.fuente, idFuente: record.id, url: record.url }];
+      // La procedencia original conserva duplicadoDe: null; las absorbidas
+      // apuntan al id del registro canónico que las representa.
+      return procedencias.map((procedencia) => ({
+        ...procedencia,
+        duplicadoDe: indice === 0 ? null : canon.id,
+      }));
+    });
+    canon.duplicadoDe = absorbidos.map((record) => record.id);
+    canon.montosPorFuente = grupo.flatMap(montosDe);
+
+    const tipos = new Set(grupo.map((record) => record.tipo));
+    canon.tipo = PRIORIDAD_TIPO.find((tipo) => tipos.has(tipo)) ?? TIPO_VIAJE.OTRO_DESPLAZAMIENTO;
+    const naturalezas = new Set(canon.montosPorFuente.map((monto) => monto.naturalezaMonto));
+    canon.naturalezaMonto = PRIORIDAD_NATURALEZA.find((naturaleza) => naturalezas.has(naturaleza))
+      ?? NATURALEZA_MONTO.NO_INFORMADO;
+    const principal = canon.montosPorFuente.find((monto) =>
+      monto.naturalezaMonto === canon.naturalezaMonto && typeof monto.montoClp === "number");
+    canon.montoClp = principal?.montoClp ?? null;
+    canon.montoEstado = principal?.montoEstado
+      ?? (canon.tipo === TIPO_VIAJE.PASAJE_AEREO_NACIONAL ? ESTADO_MONTO.NO_DISPONIBLE : ESTADO_MONTO.NO_PUBLICADO);
+
+    canon.financiador = grupo.map((record) => record.financiador).find(Boolean) ?? null;
+    canon.financiadoPor = canon.financiador;
+    canon.financiadorTipo = canon.financiador
+      ? (/c[aá]mara de diputados|senado/i.test(canon.financiador) ? "fiscal" : "externo")
+      : "no_informado";
+    canon.gestionInvitacion = grupo.map((record) => record.gestionInvitacion).find(Boolean) ?? null;
+    canon.destino = canon.destinoOriginal ?? canon.destino ?? null;
+    canon.objeto = canon.motivoOriginal ?? canon.objeto ?? null;
+    unicos.push(canon);
+  }
+  return {
+    registros: unicos,
+    estadisticas: {
+      registrosFuente: entrada.length,
+      registrosUnicos: unicos.length,
+      duplicadosAbsorbidos: entrada.length - unicos.length,
+    },
+  };
+}
+
+/** Verificación explícita: ningún campo interno de la fuente llega al snapshot. */
+export function assertSinCamposInternos(registros) {
+  const prohibidos = new Set(["ip", "usuario"]);
+  for (const registro of registros) {
+    for (const campo of Object.keys(registro)) {
+      if (prohibidos.has(campo)) throw new Error(`SENADO_VIAJES_CAMPO_INTERNO:${campo}`);
+    }
+  }
+  return true;
 }

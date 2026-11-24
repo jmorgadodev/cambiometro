@@ -11,15 +11,26 @@ import {
 const registro = (overrides: Partial<ViajeRecord> = {}): ViajeRecord => ({
   id: "senado-misiones-1",
   fuente: "senado_misiones",
+  fuentes: [{ fuente: "senado_misiones", idFuente: "1", url: "https://example.test", duplicadoDe: null }],
+  duplicadoDe: [],
   matchNombre: "juan perez",
+  clavePersona: "juan perez",
   nombre: "Juan Pérez",
   fecha: "2026-05-12",
-  destino: "Brasil",
-  objeto: "Reunión",
-  tipo: "Misión al extranjero",
-  financiadoPor: null,
+  fechaRegreso: null,
+  destinoOriginal: "Brasil",
+  destinoNormalizado: "Brasil",
+  precisionDestino: "pais",
+  motivoOriginal: "Reunión",
+  motivoExplicado: "Reunión",
+  tipo: "mision_internacional",
+  naturalezaMonto: "costo_total",
   montoClp: 1000,
-  montoEstado: "publicado",
+  montoEstado: "informado",
+  montosPorFuente: [{ fuente: "senado_misiones", naturalezaMonto: "costo_total", montoClp: 1000, montoEstado: "informado" }],
+  financiador: null,
+  financiadorTipo: "no_informado",
+  gestionInvitacion: null,
   periodo: "2026-05",
   url: "https://example.test",
   atribucion: { method: "unlinked_no_official_identifier", confidence: 0 },
@@ -27,14 +38,16 @@ const registro = (overrides: Partial<ViajeRecord> = {}): ViajeRecord => ({
 });
 
 describe("ficha de viajes publicada", () => {
-  it("importa el snapshot con fuentes y fecha de generación", () => {
+  it("importa el snapshot con las cuatro fuentes y fecha de generación", () => {
     expect(fichaViajesGeneradaEn).toMatch(/^\d{4}-\d{2}-\d{2}T/);
     expect(fuentesViajes.map((fuente) => fuente.fuente)).toEqual([
-      "senado_misiones", "senado_pasajes", "camara_viajes",
+      "senado_misiones", "senado_pasajes", "senado_viaticos", "camara_viajes",
     ]);
     const camara = fuentesViajes.find((fuente) => fuente.fuente === "camara_viajes");
     expect(camara?.estado).toBe("bloqueado");
     expect(camara?.registros).toBe(0);
+    const viaticos = fuentesViajes.find((fuente) => fuente.fuente === "senado_viaticos");
+    expect(viaticos?.descripcion).toContain("viáticos");
   });
 
   it("busca por coincidencia exacta del nombre normalizado", () => {
@@ -43,7 +56,8 @@ describe("ficha de viajes publicada", () => {
     expect(viajes.length).toBeGreaterThan(0);
     expect(viajes.every((viaje) => viaje.matchNombre === "miguel calisto aguila")).toBe(true);
     expect(viajes.every((viaje) => viaje.fuente === "senado_pasajes")).toBe(true);
-    expect(viajes.every((viaje) => viaje.montoClp === null && viaje.montoEstado === "no_publicado")).toBe(true);
+    expect(viajes.every((viaje) => viaje.tipo === "pasaje_aereo_nacional")).toBe(true);
+    expect(viajes.every((viaje) => viaje.montoClp === null && viaje.montoEstado === "no_disponible")).toBe(true);
     expect(viajesParaPolitico("Nombre Que No Existe En El Snapshot")).toEqual([]);
     expect(viajesParaPolitico("   ")).toEqual([]);
   });
@@ -57,36 +71,65 @@ describe("ficha de viajes publicada", () => {
 });
 
 describe("resumenViajes", () => {
-  it("suma únicamente montos publicados", () => {
+  it("separa montos por naturaleza y no calcula un total mezclado", () => {
     const resumen = resumenViajes([
       registro({ montoClp: 1000 }),
-      registro({ id: "senado-pasajes-2", fuente: "senado_pasajes", montoClp: null, montoEstado: "no_publicado" }),
-      registro({ id: "camara-viajes-3", fuente: "camara_viajes", montoClp: 2500 }),
+      registro({
+        id: "senado-viaticos-2", fuente: "senado_viaticos", tipo: "viaje_transparencia_lobby",
+        naturalezaMonto: "viatico", montoClp: 2000, montoEstado: "informado",
+      }),
+      registro({
+        id: "senado-viaticos-3", fuente: "senado_viaticos", tipo: "viaje_transparencia_lobby",
+        naturalezaMonto: "viatico", montoClp: 500, montoEstado: "informado",
+        periodo: "2025-02", financiador: "Fundación Privada",
+      }),
+      registro({
+        id: "senado-pasajes-4", fuente: "senado_pasajes", tipo: "pasaje_aereo_nacional",
+        naturalezaMonto: "pasaje", montoClp: null, montoEstado: "no_disponible",
+      }),
+      registro({ id: "camara-viajes-5", fuente: "camara_viajes", montoClp: null, montoEstado: "no_publicado" }),
     ]);
-    expect(resumen).toEqual({
-      count: 3,
-      totalPublicado: 3500,
-      porFuente: { senado_misiones: 1, senado_pasajes: 1, camara_viajes: 1 },
-      montosCompletos: false,
-    });
-  });
 
-  it("ausencia de monto publicado no es cero", () => {
-    const resumen = resumenViajes([
-      registro({ montoClp: null, montoEstado: "no_publicado" }),
-      registro({ id: "senado-pasajes-2", fuente: "senado_pasajes", montoClp: null, montoEstado: "no_publicado" }),
-    ]);
+    expect(resumen.count).toBe(5);
+    expect(resumen.porTipo).toEqual({
+      mision_internacional: 2,
+      viaje_transparencia_lobby: 2,
+      pasaje_aereo_nacional: 1,
+      otro_desplazamiento: 0,
+    });
+    expect(resumen.montosPorNaturaleza).toEqual({
+      costo_total: { total: 1000, registrosConMonto: 1 },
+      viatico: { total: 2500, registrosConMonto: 2 },
+      pasaje: { total: null, registrosConMonto: 0 },
+    });
+    expect(resumen.registrosSinMonto).toBe(2);
+    expect(resumen.porAnio).toEqual({ 2026: 4, 2025: 1 });
+    expect(resumen.porFinanciador).toEqual({ no_informado: 4, "Fundación Privada": 1 });
+    expect(Object.keys(resumen)).not.toContain("totalPublicado");
+    expect(JSON.stringify(resumen)).not.toContain("totalPublicado");
+    // Compatibilidad no enumerable con el panel publicado: nunca una suma.
     expect(resumen.totalPublicado).toBeNull();
-    expect(resumen.totalPublicado).not.toBe(0);
     expect(resumen.montosCompletos).toBe(false);
-    expect(resumen.count).toBe(2);
+    expect(resumen.porFuente).toEqual({
+      senado_misiones: 1, senado_viaticos: 2, senado_pasajes: 1, camara_viajes: 1,
+    });
   });
 
-  it("marca montos completos cuando todas las filas publican monto", () => {
-    expect(resumenViajes([registro(), registro({ id: "camara-viajes-3", fuente: "camara_viajes", montoClp: 5 })])).toMatchObject({
-      count: 2,
-      totalPublicado: 1005,
-      montosCompletos: true,
-    });
+  it("cero explícito cuenta como monto informado, sin convertir ausencias en cero", () => {
+    const resumen = resumenViajes([
+      registro({ id: "camara-viajes-cero", montoClp: 0, montoEstado: "informado_cero", financiador: "Cámara de Diputados" }),
+      registro({ id: "senado-misiones-sin", montoClp: null, montoEstado: "no_publicado" }),
+    ]);
+    expect(resumen.montosPorNaturaleza.costo_total).toEqual({ total: 0, registrosConMonto: 1 });
+    expect(resumen.registrosSinMonto).toBe(1);
+    expect(resumen.porFinanciador).toEqual({ "Cámara de Diputados": 1, no_informado: 1 });
+  });
+
+  it("un resumen vacío no produce totales", () => {
+    const resumen = resumenViajes([]);
+    expect(resumen.count).toBe(0);
+    expect(resumen.registrosSinMonto).toBe(0);
+    expect(resumen.montosPorNaturaleza).toEqual({});
+    expect(resumen.porTipo.mision_internacional).toBe(0);
   });
 });

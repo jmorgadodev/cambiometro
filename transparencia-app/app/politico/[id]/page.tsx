@@ -1,4 +1,3 @@
-import NormativeInfo from "@/components/financial/NormativeInfo";
 import SourceLink from "@/components/data/SourceLink";
 
 import type { Metadata } from "next";
@@ -20,7 +19,6 @@ export async function generateStaticParams() {
 }
 import {
   getVotacionesParaPolitico,
-  getTimelineParaPolitico,
   getGastosParaPolitico,
   diputadoIdParaPolitico,
 } from "@/lib/data-source";
@@ -32,9 +30,6 @@ import {
 } from "@/lib/parliamentary-cost-periods";
 import { formatPublishedMonth, latestPublishedPeriod, parseSpanishMonthPeriod } from "@/lib/month-periods";
 import { servelParaPolitico } from "@/lib/servel";
-import { probidadParaPolitico } from "@/lib/ficha-probidad";
-import { viajesParaPolitico } from "@/lib/ficha-viajes";
-import { infoprobidadParaPolitico } from "@/lib/infoprobidad";
 import { getDipParaPolitico } from "@/lib/politico-dip";
 import GastosMensuales from "./gastos-mensuales";
 import {
@@ -45,7 +40,6 @@ import {
 import { procesarGastosPolitico } from "@/lib/gastos-operacionales";
 import { edadEnAnos } from "@/lib/format";
 import type { VotacionFila } from "@/components/VotacionesHistorial";
-import PoliticoTimeline from "@/components/PoliticoTimeline";
 import PoliticoScoreHeader, { PoliticoActivityMetrics, type PoliticoHeaderData } from "@/components/PoliticoScoreHeader";
 import PersonalApoyoMensual from "@/components/PersonalApoyoMensual";
 import nextDynamic from "next/dynamic";
@@ -54,10 +48,9 @@ import type { ReactNode } from "react";
 import AuthorityProfile from "@/components/politico/AuthorityProfile";
 import { AuthorityProfileSummary, AuthorityProfileSources } from "@/components/politico/AuthorityProfileSummary";
 import { authoritySections, latestProfileAmount } from "@/lib/authority-profile";
-import PoliticoCostoMensual from "@/components/PoliticoCostoMensual";
-import { CamaraTransparencyDetails } from "@/components/politico/CamaraTransparencyDetails";
 import AuthorityProbidad from "@/components/politico/AuthorityProbidad";
 import AuthorityViajes from "@/components/politico/AuthorityViajes";
+import AuthorityAsesorias from "@/components/politico/AuthorityAsesorias";
 import { currentParliamentaryPeriod } from "@/lib/politico-current-period";
 import { summarizeVerifiedNominalVotes } from "@/lib/vote-publication-integrity";
 
@@ -108,12 +101,7 @@ export default async function PoliticoPage({ params }: Props) {
     return true;
   });
 
-  const timeline = getTimelineParaPolitico(pol);
   const remuneracion = await remuneracionParaPolitico(pol.nombre_completo);
-  const probidad = probidadParaPolitico(pol.nombre_completo);
-  const viajes = viajesParaPolitico(pol.nombre_completo);
-  // Portal oficial de respaldo cuando el registro estructurado no trae enlace propio.
-  const urlPortalProbidad = infoprobidadParaPolitico(pol.nombre_completo).url_portal_oficial;
   const currentPeriod = currentParliamentaryPeriod(pol.militancias);
   const apoyoDiputado = pol.cargo === "Diputado" ? await personalApoyoParaDiputado(diputadoIdParaPolitico(pol)) : null;
   const camaraHistoricalTransparency = pol.cargo === "Senador" ? camaraHistoricalTransparencyForPolitician(pol.nombre_completo) : null;
@@ -307,14 +295,90 @@ export default async function PoliticoPage({ params }: Props) {
     },
   };
 
-  const sections = authoritySections({
-    hasElectionData: Boolean(pol.votos_2025 || candidatoServel),
-    hasExternalAdvisories: Boolean(advisorySection),
-    hasProbidad: Boolean(probidad),
-    hasViajes: viajes.length > 0,
-  });
+  const sections = authoritySections();
   const content: Record<string, ReactNode> = {
-    resumen: (<AuthorityProfileSummary months={mesesCosto} salary={{amount:remuneracion?.bruto_mensual ?? null,period:remuneracion?.mes ?? null}} expenses={latestProfileAmount(mesesCosto,"gastos")} staff={latestProfileAmount(mesesCosto,"personal")} salarySource={FUENTE_REMUNERACIONES.url} expensesSource={gastos[0]?.url ?? (pol.cargo === "Senador" ? "https://www.senado.cl/transparencia/gastos-operacionales-senadores" : "https://www.camara.cl/transparencia/gastosoperacionales.aspx")} staffSource={pol.cargo === "Diputado" ? `https://www.camara.cl/diputados/detalle/personaldepoyo.aspx?prmId=${diputadoIdParaPolitico(pol) ?? ""}` : apoyoSenador?.asignacion?.source_url ?? "https://www.senado.cl/transparencia/personal-de-apoyo-senadores"} />),
+    resumen: (<>
+      <AuthorityProfileSummary months={mesesCosto} salary={{amount:remuneracion?.bruto_mensual ?? null,period:remuneracion?.mes ?? null}} expenses={latestProfileAmount(mesesCosto,"gastos")} staff={latestProfileAmount(mesesCosto,"personal")} salarySource={FUENTE_REMUNERACIONES.url} expensesSource={gastos[0]?.url ?? (pol.cargo === "Senador" ? "https://www.senado.cl/transparencia/gastos-operacionales-senadores" : "https://www.camara.cl/transparencia/gastosoperacionales.aspx")} staffSource={pol.cargo === "Diputado" ? `https://www.camara.cl/diputados/detalle/personaldepoyo.aspx?prmId=${diputadoIdParaPolitico(pol) ?? ""}` : apoyoSenador?.asignacion?.source_url ?? "https://www.senado.cl/transparencia/personal-de-apoyo-senadores"} />
+      {remuneracion && (
+        <div className="card-flat authority-remuneration-card" id="dieta-parlamentaria">
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: "0.5rem" }}>
+            <div className="section-title" style={{ margin: 0, fontSize: "0.9rem" }}>
+              Dieta parlamentaria
+            </div>
+            <SourceLink href={FUENTE_REMUNERACIONES.url} target="_blank" rel="noopener noreferrer" style={{ fontSize: "0.72rem", color: "var(--text-subtle)", textDecoration: "none" }}>
+              Fuente: Comisión art. 38 bis ↗
+            </SourceLink>
+          </div>
+          <p style={{ fontSize: "0.82rem", color: "var(--text-primary)", margin: "0.5rem 0 0" }}>
+            <strong style={{ fontFamily: "monospace" }}>
+              {remuneracion.bruto_mensual.toLocaleString("es-CL", { style: "currency", currency: "CLP", maximumFractionDigits: 0 })}
+            </strong>
+            {" · "}{remuneracion.mes ? formatPublishedMonth(remuneracion.mes) : "período no informado"}
+            <span style={{ display: "block", fontSize: "0.7rem", color: "var(--text-subtle)", marginTop: "0.3rem" }}>
+              Dieta bruta publicada para el mes indicado. No incluye personal, asesorías ni gastos operacionales; no se suman períodos.
+            </span>
+          </p>
+        </div>
+      )}
+      {(pol.votos_2025 || candidatoServel) && (
+        <div className="card-flat authority-electoral-card" id="seccion-electoral">
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: "0.5rem" }}>
+            <div className="section-title" style={{ margin: 0, fontSize: "0.9rem" }}>
+              Resultado electoral 2025
+            </div>
+            <SourceLink href="https://www.servel.cl" target="_blank" rel="noopener noreferrer" style={{ fontSize: "0.72rem", color: "var(--text-subtle)", textDecoration: "none" }}>
+              Fuente: SERVEL ↗
+            </SourceLink>
+          </div>
+          <dl style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: "0.3rem 0.9rem", fontSize: "0.78rem", margin: "0.5rem 0 0" }}>
+            <dt style={{ color: "var(--text-muted)" }}>Votos obtenidos</dt>
+            <dd style={{ margin: 0, fontFamily: "monospace" }}>
+              {(candidatoServel?.votes_total ?? pol.votos_2025 ?? 0).toLocaleString("es-CL")}
+            </dd>
+            <dt style={{ color: "var(--text-muted)" }}>Porcentaje</dt>
+            <dd style={{ margin: 0 }}>
+              {pol.porcentaje_votos ? `${pol.porcentaje_votos.toLocaleString("es-CL", { minimumFractionDigits: 2 })}% de votos válidos` : "—"}
+            </dd>
+            <dt style={{ color: "var(--text-muted)" }}>Partido / pacto</dt>
+            <dd style={{ margin: 0 }}>
+              {candidatoServel?.party ?? pol.partido_electoral ?? "—"}
+              {candidatoServel?.pact ? ` · ${candidatoServel.pact}` : pol.coalicion ? ` · ${pol.coalicion}` : ""}
+            </dd>
+            <dt style={{ color: "var(--text-muted)" }}>Elección</dt>
+            <dd style={{ margin: 0 }}>16/11/2025</dd>
+          </dl>
+        </div>
+      )}
+      <div className="card-flat authority-affiliation-card">
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: "0.5rem" }}>
+          <div className="section-title" style={{ margin: 0, fontSize: "0.9rem" }}>
+            Afiliación política registrada
+          </div>
+          <span style={{ fontSize: "0.72rem", color: "var(--text-subtle)" }}>
+            Fuente: nómina parlamentaria oficial
+          </span>
+        </div>
+        {pol.militancias && pol.militancias.length > 0 ? (
+          <ul style={{ margin: "0.5rem 0 0", paddingLeft: "1.2rem", display: "flex", flexDirection: "column", gap: "0.4rem" }}>
+            {pol.militancias.map((m, index) => (
+              <li key={index} style={{ fontSize: "0.85rem", color: "var(--text-primary)", lineHeight: 1.5 }}>
+                {m.partido_nombre}
+                {(m.desde || m.hasta) && (
+                  <span style={{ color: "var(--text-subtle)" }}>
+                    {" "}· {m.desde ?? "—"} → {m.hasta ?? "—"}
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p style={{ fontSize: "0.85rem", color: "var(--text-primary)", lineHeight: 1.5, margin: "0.5rem 0 0" }}>
+            {partido?.nombre ?? pol.partido_id}
+            {currentPeriod ? ` · Período constitucional ${currentPeriod}` : ""}
+          </p>
+        )}
+      </div>
+    </>),
     gastos: (<div className="card-flat authority-expenses-card" id="seccion-gastos">
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: "0.5rem", marginBottom: "0.4rem" }}>
                 <div className="section-title" style={{ margin: 0, fontSize: "0.9rem" }}>
@@ -420,39 +484,7 @@ export default async function PoliticoPage({ params }: Props) {
                   : apoyoSenador?.asignacion?.source_url ?? "https://www.senado.cl/transparencia/personal-de-apoyo-senadores"}
               />
             </div>),
-    asesorias: (<><NormativeInfo label="Asesorías externas" component="asesorias" from={parseSpanishMonthPeriod(advisorySection?.period)??undefined}/>      {advisorySection && (
-        <CamaraTransparencyDetails
-          deputyId={pol.cargo === "Diputado" ? diputadoIdParaPolitico(pol) ?? "" : camaraHistoricalTransparency?.deputyId ?? ""}
-          applicantName={pol.nombre_completo}
-          section={advisorySection}
-          historicalPeriod={pol.cargo === "Senador" ? camaraHistoricalTransparency?.legislativePeriod : null}
-        />
-      )}</>),
-    dieta: (<>
-      {remuneracion ? (<div className="card-flat authority-remuneration-card" id="dieta-parlamentaria">
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: "0.5rem", marginBottom: "0.4rem" }}>
-                  <div className="section-title" style={{ margin: 0 }}>
-                    Remuneración bruta mensual
-                  </div>
-                  <SourceLink href={FUENTE_REMUNERACIONES.url} target="_blank" rel="noopener noreferrer" style={{ fontSize: "0.72rem", color: "var(--text-subtle)", textDecoration: "none" }}>
-                    Fuente: Comisión art. 38 bis ↗
-                  </SourceLink>
-                </div>
-                <div style={{ display: "flex", alignItems: "baseline", gap: "0.75rem", marginTop: "0.5rem", flexWrap: "wrap" }}>
-                  <strong style={{ fontFamily: "monospace", fontSize: "clamp(1.2rem, 5vw, 1.6rem)", color: "var(--ok)", wordBreak: "normal", overflowWrap: "normal" }}>
-                    {remuneracion.bruto_mensual.toLocaleString("es-CL", { style: "currency", currency: "CLP", maximumFractionDigits: 0 })}
-                  </strong>
-                  <span style={{ fontSize: "0.75rem", color: "var(--text-subtle)" }}>
-                    dieta parlamentaria bruta · {remuneracion.mes ? formatPublishedMonth(remuneracion.mes) : "período no informado"}
-                  </span>
-                </div>
-                <p style={{ fontSize: "0.72rem", color: "var(--text-muted)", marginTop: "0.5rem" }}>
-                  {remuneracion.cargo.toLocaleLowerCase("es-CL").replace(/(^|\s)\S/g, (t) => t.toUpperCase())}.
-                  No incluye asignaciones para personal, asesorías ni gastos operacionales.
-                </p>
-              </div>) : <p className="authority-profile-empty" id="dieta-parlamentaria">Dieta no informada en el corte publicado. No se interpreta como cero.</p>}
-      <PoliticoCostoMensual cargo={pol.cargo} {...headerData.costoData!} />
-    </>),
+    asesorias: (<div id="asesorias-externas"><AuthorityAsesorias nombreCompleto={pol.nombre_completo} /></div>),
     votaciones: (<><PoliticoActivityMetrics data={headerData} includeCosts={false} /><div className="container-main politico-editorial-profile__context" style={{ paddingTop: "1rem" }}>
         <p style={{ margin: 0, color: "var(--text-muted)", fontSize: "0.82rem" }}>
           Cohesión de bancada: En revisión. La afiliación del catálogo no acredita pertenencia histórica a la fecha de cada voto.
@@ -468,133 +500,8 @@ export default async function PoliticoPage({ params }: Props) {
           </div>
           <VotacionesHistorial votaciones={votacionesFila} cargo={pol.cargo} />
         </div></>),
-    eleccion: (<>{pol.votos_2025 && (<div className="card-flat authority-electoral-card" id="seccion-electoral">
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: "0.5rem", marginBottom: "0.4rem" }}>
-                  <div className="section-title" style={{ margin: 0 }}>
-                    Votación Electoral 2025
-                  </div>
-                  <SourceLink href="https://www.servel.cl" target="_blank" rel="noopener noreferrer" style={{ fontSize: "0.72rem", color: "var(--text-subtle)", textDecoration: "none" }}>
-                    Fuente: SERVEL / Wikipedia ↗
-                  </SourceLink>
-                </div>
-                <div className="stat-grid" style={{ marginTop: "0.5rem" }}>
-                  {[
-                    { label: "Votos obtenidos", value: pol.votos_2025.toLocaleString("es-CL"), tone: "stat-tile--accent" },
-                    { label: "Porcentaje", value: `${pol.porcentaje_votos?.toLocaleString("es-CL", { minimumFractionDigits: 2 }) ?? "—"}% de votos válidos`, tone: "" },
-                    { label: "Coalición", value: pol.coalicion ?? "—", tone: "" },
-                    { label: "Partido electoral", value: pol.partido_electoral ?? "—", tone: "" },
-                  ].map((stat) => (
-                    <div key={stat.label} className={`stat-tile ${stat.tone}`.trim()} style={{ textAlign: "center" }}>
-                      <div className="stat-tile__value">{stat.value}</div>
-                      <div className="stat-tile__label">{stat.label}</div>
-                    </div>
-                  ))}
-                </div>
-              </div>)}{candidatoServel && (<div className="card-flat authority-servel-card">
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: "0.5rem", marginBottom: "0.4rem" }}>
-                  <div className="section-title" style={{ margin: 0, fontSize: "0.9rem" }}>
-                    Resultado elección 2025 · SERVEL
-                  </div>
-                  <span style={{ fontSize: "0.72rem", color: "var(--text-subtle)" }}>
-                    Fuente: SERVEL ↗
-                  </span>
-                </div>
-                <p style={{ fontSize: "0.72rem", color: "var(--text-muted)", lineHeight: 1.6, margin: "0 0 0.6rem 0" }}>
-                  {candidatoServel.contest === "deputies"
-                    ? "Cámara de Diputadas y Diputados"
-                    : candidatoServel.contest === "senators"
-                      ? "Senado"
-                      : "Presidencial"}{" "}
-                  · {candidatoServel.distrito ?? candidatoServel.circumscripcion ?? "Nacional"} · elección del
-                  16/11/2025
-                </p>
-                <dl style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: "0.3rem 0.9rem", fontSize: "0.78rem", margin: 0 }}>
-                  <dt style={{ color: "var(--text-muted)" }}>Pacto</dt>
-                  <dd style={{ margin: 0, fontWeight: 600 }}>
-                    {candidatoServel.pact ?? "Independiente"}
-                    {candidatoServel.pact_letter ? ` (lista ${candidatoServel.pact_letter})` : ""}
-                  </dd>
-                  <dt style={{ color: "var(--text-muted)" }}>Partido</dt>
-                  <dd style={{ margin: 0 }}>{candidatoServel.party ?? "Independiente"}</dd>
-                  <dt style={{ color: "var(--text-muted)" }}>Votos totales</dt>
-                  <dd style={{ margin: 0, fontFamily: "monospace" }}>{candidatoServel.votes_total.toLocaleString("es-CL")}</dd>
-                </dl>
-                {candidatoServel.porGeo.length > 0 &&
-                  (() => {
-                    const geoTop = candidatoServel.porGeo.slice(0, 6);
-                    const maxVotes = Math.max(...geoTop.map((g) => g.votes), 1);
-                    return (
-                      <div style={{ marginTop: "0.75rem", display: "flex", flexDirection: "column", gap: "0.65rem" }}>
-                        {geoTop.map((g) => (
-                          <div key={g.geo} style={{ display: "flex", flexDirection: "column", gap: "0.2rem" }}>
-                            <div className="data-bar__row">
-                              <span className="data-bar__label">{g.geo}</span>
-                              <span className="data-bar__value">{g.votes.toLocaleString("es-CL")}</span>
-                            </div>
-                            <div className="data-bar__track">
-                              <div className="data-bar__fill" style={{ width: `${Math.round((g.votes / maxVotes) * 100)}%` }} />
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    );
-                  })()}
-                <p style={{ fontSize: "0.68rem", color: "var(--text-subtle)", lineHeight: 1.6, margin: "0.6rem 0 0 0", fontStyle: "italic" }}>
-                  Resultados oficiales SERVEL 2025 (padrón resumido por circunscripción).
-                </p>
-              </div>)}</>),
-    probidad: (<>
-      <div id="seccion-probidad">
-        <p className="authority-profile-empty" style={{ marginTop: 0 }}>
-          Declaración de Intereses y Patrimonio (DIP) · Fuente: InfoProbidad · Ley 20.880
-        </p>
-        <AuthorityProbidad registro={probidad} nombreCompleto={pol.nombre_completo} urlPortalOficial={urlPortalProbidad} />
-      </div>
-    </>),
-    viajes: (<>
-      <div id="seccion-viajes">
-        <AuthorityViajes registros={viajes} />
-      </div>
-    </>),
-    antecedentes: (<>
-      <div className="politico-secondary-grid" id="seccion-trayectoria">
-
-          {/* Militancias y Periodo */}
-          <div className="card-flat" style={{ height: "100%", margin: 0, display: "flex", flexDirection: "column" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: "0.5rem", marginBottom: "0.4rem" }}>
-              <div className="section-title" style={{ margin: 0 }}>
-                Militancias y Períodos
-              </div>
-              <span style={{ fontSize: "0.72rem", color: "var(--text-subtle)" }}>
-                Fuente: nómina parlamentaria oficial
-              </span>
-            </div>
-            {pol.militancias && pol.militancias.length > 0 ? (
-              <ul style={{ margin: 0, paddingLeft: "1.2rem", display: "flex", flexDirection: "column", gap: "0.4rem" }}>
-                {pol.militancias.map((m, index) => (
-                  <li key={index} style={{ fontSize: "0.85rem", color: "var(--text-primary)", lineHeight: 1.5 }}>
-                    {m.partido_nombre}
-                    {(m.desde || m.hasta) && (
-                      <span style={{ color: "var(--text-subtle)" }}>
-                        {" "}· {m.desde ?? "—"} → {m.hasta ?? "—"}
-                      </span>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p style={{ fontSize: "0.85rem", color: "var(--text-primary)", lineHeight: 1.5, margin: 0 }}>
-                {partido?.nombre ?? pol.partido_id}
-                {currentPeriod ? ` · Período constitucional ${currentPeriod}` : ""}
-              </p>
-            )}
-          </div>
-
-        </div>
-      <div style={{ marginTop: "1.5rem" }}>
-          <PoliticoTimeline eventos={timeline} nombrePolitico={pol.nombre_completo} />
-        </div>
-    </>),
+    probidad: (<div id="seccion-probidad"><AuthorityProbidad nombreCompleto={pol.nombre_completo} /></div>),
+    viajes: (<div id="seccion-viajes"><AuthorityViajes nombreCompleto={pol.nombre_completo} /></div>),
     fuentes: (<AuthorityProfileSources chamber={pol.cargo} />),
   };
   return (

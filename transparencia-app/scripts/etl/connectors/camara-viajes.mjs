@@ -4,12 +4,23 @@
  * Columnas publicadas: Sujeto Pasivo | Destino | Fecha | Tipo | Objeto |
  * Financiado por | Costo total ($).
  *
- * El portal está detrás de Cloudflare. Un HTTP 403/429 (o una página de
- * desafío) hace fallar el conector de forma explícita: NO se fabrican filas
- * ni se interpreta un bloqueo como "sin viajes".
+ * Cada fila es un viaje con COSTO TOTAL informado por la Cámara: nunca se
+ * presenta como viático ni como valor de pasaje. El portal está detrás de
+ * Cloudflare; un HTTP 403/429 (o un desafío) falla explícitamente: NO se
+ * fabrican filas ni se interpreta un bloqueo como "sin viajes".
  */
 
 import { createHash } from "node:crypto";
+import {
+  ESTADO_MONTO,
+  NATURALEZA_MONTO,
+  TIPO_VIAJE,
+  clavePersona,
+  gestionInvitacionDesdeMotivo,
+  normalizarDestino,
+  normalizarMatchNombre,
+  normalizarMotivo,
+} from "./senado-viajes.mjs";
 
 export const CAMARA_VIAJES_URL = "https://www.camara.cl/transparencia/listadodeviajes.aspx";
 
@@ -33,14 +44,7 @@ const ENTIDADES = {
   ntilde: "ñ", uuml: "ü", deg: "°",
 };
 
-export function normalizarMatchNombre(value) {
-  return String(value ?? "")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/\s+/g, " ")
-    .trim();
-}
+export { normalizarMatchNombre };
 
 function textoCelda(raw) {
   return String(raw ?? "")
@@ -63,19 +67,30 @@ function claveColumna(etiqueta) {
     .trim();
 }
 
-/** Entero no negativo publicado; "-" y texto libre → no publicado (nunca cero). */
+/** Entero no negativo publicado; "-" y texto libre → sin monto, nunca cero. */
 export function parseMontoCamara(value) {
   const texto = String(value ?? "").trim();
-  if (!texto) return { montoClp: null, montoEstado: "no_publicado" };
+  if (/^(reservado|informe reservado)$/i.test(texto)) {
+    return { montoClp: null, montoEstado: ESTADO_MONTO.RESERVADO, naturalezaMonto: NATURALEZA_MONTO.NO_INFORMADO };
+  }
+  if (!texto || /^(no informado|s\/i|n\/a)$/i.test(texto)) {
+    return { montoClp: null, montoEstado: ESTADO_MONTO.NO_PUBLICADO, naturalezaMonto: NATURALEZA_MONTO.NO_INFORMADO };
+  }
   const limpio = texto
     .replace(/^\$\s*/, "")
     .replace(/\s+/g, "")
     .replace(/^\((.*)\)$/, "$1");
   if (/^\d+$/.test(limpio) || /^\d{1,3}(?:\.\d{3})+$/.test(limpio)) {
     const monto = Number(limpio.replace(/\./g, ""));
-    if (Number.isSafeInteger(monto)) return { montoClp: monto, montoEstado: "publicado" };
+    if (Number.isSafeInteger(monto)) {
+      return {
+        montoClp: monto,
+        montoEstado: monto === 0 ? ESTADO_MONTO.INFORMADO_CERO : ESTADO_MONTO.INFORMADO,
+        naturalezaMonto: NATURALEZA_MONTO.COSTO_TOTAL,
+      };
+    }
   }
-  return { montoClp: null, montoEstado: "no_publicado" };
+  return { montoClp: null, montoEstado: ESTADO_MONTO.NO_PUBLICADO, naturalezaMonto: NATURALEZA_MONTO.NO_INFORMADO };
 }
 
 export function normalizarFechaCamara(value) {
@@ -85,6 +100,18 @@ export function normalizarFechaCamara(value) {
   const chilena = texto.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
   if (chilena) return `${chilena[3]}-${chilena[2].padStart(2, "0")}-${chilena[1].padStart(2, "0")}`;
   return "";
+}
+
+/** La tipología libre de la Cámara se traduce a las cuatro clases canónicas. */
+export function clasificarTipoCamara(tipo, destino) {
+  const clase = normalizarMatchNombre(tipo);
+  if (/pasaje|boleto|tarjeta de embarque/.test(clase)) return TIPO_VIAJE.PASAJE_AEREO_NACIONAL;
+  if (/lobby|transparencia/.test(clase)) return TIPO_VIAJE.VIAJE_TRANSPARENCIA_LOBBY;
+  if (/misi[oó]n|comisi[oó]n|delegaci[oó]n/.test(clase)) {
+    const extranjero = normalizarMatchNombre(destino) && !/^chile$/.test(normalizarMatchNombre(destino));
+    return extranjero ? TIPO_VIAJE.MISION_INTERNACIONAL : TIPO_VIAJE.OTRO_DESPLAZAMIENTO;
+  }
+  return TIPO_VIAJE.OTRO_DESPLAZAMIENTO;
 }
 
 function celdasDeFila(filaHtml) {
@@ -104,8 +131,8 @@ function esFilaEncabezado(indices) {
 
 /**
  * Parsea la tabla oficial conservando las etiquetas y los valores originales
- * en `values` (p. ej. "Costo total ($)" → "$ 1.234.567"). Los campos
- * canónicos se derivan de esa copia, sin reescribir el texto público.
+ * en `values` (p. ej. "Costo total ($)" → "$ 1.234.567"). Los campos canónicos
+ * se derivan de esa copia, sin reescribir el texto público.
  */
 export function parseTablaViajesCamara(html, { url = CAMARA_VIAJES_URL } = {}) {
   const texto = String(html ?? "");
@@ -133,27 +160,48 @@ export function parseTablaViajesCamara(html, { url = CAMARA_VIAJES_URL } = {}) {
       };
       const nombre = valor("nombre");
       const fecha = normalizarFechaCamara(valor("fecha"));
-      const { montoClp, montoEstado } = parseMontoCamara(valor("monto"));
-      const objeto = valor("objeto");
-      const destino = valor("destino");
-      const tipo = valor("tipo");
-      const financiadoPor = valor("financiadoPor");
+      const monto = parseMontoCamara(valor("monto"));
+      const destinoOriginal = valor("destino") || null;
+      const motivoOriginal = valor("objeto") || null;
+      const destino = normalizarDestino(destinoOriginal);
+      const motivo = normalizarMotivo(motivoOriginal);
+      const financiador = valor("financiadoPor") || null;
+      const tipo = clasificarTipoCamara(valor("tipo"), destinoOriginal);
       const id = createHash("sha256")
-        .update([nombre, fecha, destino, tipo, objeto, financiadoPor, valor("monto")].join("|"))
+        .update([nombre, fecha, destinoOriginal, valor("tipo"), motivoOriginal, financiador, valor("monto")].join("|"))
         .digest("hex")
         .slice(0, 16);
       registros.push({
         id: `camara-viajes-${id}`,
         fuente: "camara_viajes",
+        fuentes: [{ fuente: "camara_viajes", idFuente: `camara-viajes-${id}`, url, duplicadoDe: null }],
+        duplicadoDe: [],
         matchNombre: normalizarMatchNombre(nombre),
+        clavePersona: clavePersona(nombre),
         nombre,
         fecha,
-        destino: destino || null,
-        objeto: objeto || null,
-        tipo: tipo || null,
-        financiadoPor: financiadoPor || null,
-        montoClp,
-        montoEstado,
+        fechaRegreso: null,
+        ...destino,
+        destino: destinoOriginal,
+        ...motivo,
+        objeto: motivoOriginal,
+        tipo,
+        naturalezaMonto: NATURALEZA_MONTO.COSTO_TOTAL,
+        montoClp: monto.montoClp,
+        montoEstado: monto.montoEstado,
+        montosPorFuente: [{
+          fuente: "camara_viajes",
+          naturalezaMonto: NATURALEZA_MONTO.COSTO_TOTAL,
+          montoClp: monto.montoClp,
+          montoEstado: monto.montoEstado,
+        }],
+        financiador,
+        // Alias de compatibilidad con el panel publicado.
+        financiadoPor: financiador,
+        financiadorTipo: financiador
+          ? (/c[aá]mara de diputados|senado/i.test(financiador) ? "fiscal" : "externo")
+          : "no_informado",
+        gestionInvitacion: gestionInvitacionDesdeMotivo(motivoOriginal),
         periodo: /^\d{4}-\d{2}-\d{2}$/.test(fecha) ? fecha.slice(0, 7) : null,
         url,
         atribucion: { method: "name_sequence_match", confidence: 0.9 },
