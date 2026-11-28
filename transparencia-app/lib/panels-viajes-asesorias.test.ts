@@ -1,3 +1,5 @@
+import * as datosViajes from "./ficha-viajes";
+import * as datosAsesorias from "./ficha-asesorias";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -17,12 +19,12 @@ const FABIOLA = "Fabiola Campillai Rojas";
 const SENADOR = "Francisco Huenchumilla Jaramillo";
 const DIPUTADO = "Sergio Bobadilla Muñoz";
 
-const viajesHtml = renderToStaticMarkup(createElement(AuthorityViajes, { nombreCompleto: VIAJES }));
-const viajesSinEnlaceHtml = renderToStaticMarkup(createElement(AuthorityViajes, { nombreCompleto: VIAJES_SIN_ENLACE }));
-const fabiolaHtml = renderToStaticMarkup(createElement(AuthorityViajes, { nombreCompleto: FABIOLA }));
-const sinMontosHtml = renderToStaticMarkup(createElement(AuthorityViajes, { nombreCompleto: SENADOR }));
-const senadorHtml = renderToStaticMarkup(createElement(AuthorityAsesorias, { nombreCompleto: SENADOR }));
-const diputadoHtml = renderToStaticMarkup(createElement(AuthorityAsesorias, { nombreCompleto: DIPUTADO }));
+const viajesHtml = renderToStaticMarkup(createElement(AuthorityViajes, { nombreCompleto: VIAJES, registrosPublicados: datosViajes.viajesParaPolitico(VIAJES), fuentesPublicadas: datosViajes.fuentesViajes }));
+const viajesSinEnlaceHtml = renderToStaticMarkup(createElement(AuthorityViajes, { nombreCompleto: VIAJES_SIN_ENLACE, registrosPublicados: datosViajes.viajesParaPolitico(VIAJES_SIN_ENLACE), fuentesPublicadas: datosViajes.fuentesViajes }));
+const fabiolaHtml = renderToStaticMarkup(createElement(AuthorityViajes, { nombreCompleto: FABIOLA, registrosPublicados: datosViajes.viajesParaPolitico(FABIOLA), fuentesPublicadas: datosViajes.fuentesViajes }));
+const sinMontosHtml = renderToStaticMarkup(createElement(AuthorityViajes, { nombreCompleto: SENADOR, registrosPublicados: datosViajes.viajesParaPolitico(SENADOR), fuentesPublicadas: datosViajes.fuentesViajes }));
+const senadorHtml = renderToStaticMarkup(createElement(AuthorityAsesorias, { nombreCompleto: SENADOR, registrosPublicados: datosAsesorias.asesoriasParaPolitico(SENADOR), fuentesPublicadas: datosAsesorias.fuentesAsesorias }));
+const diputadoHtml = renderToStaticMarkup(createElement(AuthorityAsesorias, { nombreCompleto: DIPUTADO, registrosPublicados: datosAsesorias.asesoriasParaPolitico(DIPUTADO), fuentesPublicadas: datosAsesorias.fuentesAsesorias }));
 const todosLosPaneles = [viajesHtml, viajesSinEnlaceHtml, fabiolaHtml, sinMontosHtml, senadorHtml, diputadoHtml];
 
 describe("paneles comprensibles de viajes y asesorías", () => {

@@ -5,8 +5,7 @@ import { formatCLP } from "@/lib/format";
 import { camposPrincipalesBien, formatearMontoProbidad } from "@/lib/ficha-probidad-presentacion";
 import {
   categoriasSinInformacion,
-  compararDeclaraciones,
-  declaracionesParaPolitico,
+  crearConsultaProbidad,
   resumenDeclaracion,
   type ActivosDeclarados,
   type CampoDeclarado,
@@ -16,12 +15,13 @@ import {
   type ItemDeclarado,
   type MontoDeclarado,
   type Titular,
-} from "@/lib/ficha-probidad";
+} from "@/lib/ficha-probidad-model";
 import { lecturaParaDeclaracion, metricasLectura, type MetricaLectura } from "@/lib/lectura-cambiometro";
 import styles from "./AuthorityProbidad.module.css";
 
 interface Props {
   nombreCompleto: string;
+  declaraciones: DeclaracionProbidad[];
 }
 
 const ESTADOS: Record<EstadoCampo, string> = {
@@ -411,8 +411,9 @@ function FilaBien({ item, categoria }: { item: ItemDeclarado; categoria: string 
   );
 }
 
-export default function AuthorityProbidad({ nombreCompleto }: Props) {
-  const historial = useMemo(() => declaracionesParaPolitico(nombreCompleto), [nombreCompleto]);
+export default function AuthorityProbidad({ nombreCompleto, declaraciones }: Props) {
+  const { declaracionesParaPolitico, compararDeclaraciones } = useMemo(() => crearConsultaProbidad(declaraciones), [declaraciones]);
+  const historial = useMemo(() => declaracionesParaPolitico(nombreCompleto), [nombreCompleto, declaracionesParaPolitico]);
   const selectorId = useId();
   const contrasteId = useId();
   const [idSeleccionada, setIdSeleccionada] = useState<string | null>(null);
@@ -424,7 +425,7 @@ export default function AuthorityProbidad({ nombreCompleto }: Props) {
     ?? historial.find((item) => item.id !== declaracion?.id)
     ?? null;
   const resumen = resumenDeclaracion(declaracion);
-  const lectura = useMemo(() => lecturaParaDeclaracion(declaracion), [declaracion]);
+  const lectura = useMemo(() => lecturaParaDeclaracion(declaracion, declaraciones), [declaracion, declaraciones]);
   const metricas = useMemo(() => metricasLectura(declaracion), [declaracion]);
   const comparacion = comparando && declaracion && contraste
     ? compararDeclaraciones(contraste.id, declaracion.id)

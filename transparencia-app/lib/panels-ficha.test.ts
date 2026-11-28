@@ -1,3 +1,6 @@
+import * as datosProbidad from "./ficha-probidad";
+import * as datosViajes from "./ficha-viajes";
+import * as datosAsesorias from "./ficha-asesorias";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { createElement } from "react";
@@ -19,13 +22,13 @@ const viajesComp = fuente("components/politico/AuthorityViajes.tsx");
 const asesoriasComp = fuente("components/politico/AuthorityAsesorias.tsx");
 
 const probidad = renderToStaticMarkup(
-  createElement(AuthorityProbidad, { nombreCompleto: "Fabiola Campillai Rojas" }),
+  createElement(AuthorityProbidad, { nombreCompleto: "Fabiola Campillai Rojas", declaraciones: datosProbidad.declaracionesParaPolitico("Fabiola Campillai Rojas") }),
 );
 const viajes = renderToStaticMarkup(
-  createElement(AuthorityViajes, { nombreCompleto: "MIGUEL CALISTO ÁGUILA" }),
+  createElement(AuthorityViajes, { nombreCompleto: "MIGUEL CALISTO ÁGUILA", registrosPublicados: datosViajes.viajesParaPolitico("MIGUEL CALISTO ÁGUILA"), fuentesPublicadas: datosViajes.fuentesViajes }),
 );
 const asesorias = renderToStaticMarkup(
-  createElement(AuthorityAsesorias, { nombreCompleto: "Sergio Bobadilla Muñoz" }),
+  createElement(AuthorityAsesorias, { nombreCompleto: "Sergio Bobadilla Muñoz", registrosPublicados: datosAsesorias.asesoriasParaPolitico("Sergio Bobadilla Muñoz"), fuentesPublicadas: datosAsesorias.fuentesAsesorias }),
 );
 
 describe("paneles de patrimonio, viajes y asesorías de la ficha", () => {

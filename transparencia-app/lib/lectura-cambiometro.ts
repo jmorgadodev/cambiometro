@@ -9,13 +9,12 @@
 import {
   campoOriginal,
   categoriasSinInformacion,
-  compararDeclaraciones,
-  declaracionesParaPolitico,
+  crearConsultaProbidad,
   resumenDeclaracion,
   type CampoDeclarado,
   type DeclaracionProbidad,
   type MontoDeclarado,
-} from "./ficha-probidad";
+} from "./ficha-probidad-model";
 
 /** Parte de la lectura, con las fuentes oficiales que la sustentan. */
 export interface ParrafoLectura {
@@ -297,7 +296,8 @@ function parrafoActividades(declaracion: DeclaracionProbidad): ParrafoLectura | 
   };
 }
 
-function parrafoAspectos(declaracion: DeclaracionProbidad): ParrafoLectura | null {
+function parrafoAspectos(declaracion: DeclaracionProbidad, historial: DeclaracionProbidad[]): ParrafoLectura | null {
+  const { compararDeclaraciones } = crearConsultaProbidad(historial);
   const resumen = resumenDeclaracion(declaracion);
   if (!resumen) return null;
   const frases: string[] = [];
@@ -320,7 +320,6 @@ function parrafoAspectos(declaracion: DeclaracionProbidad): ParrafoLectura | nul
     trazabilidad.push(campoOriginal(`activos.${categoria}`));
   }
 
-  const historial = declaracionesParaPolitico(declaracion.nombreCompleto);
   if (historial.length > 1) {
     const anterior = historial.find((item) => item.id !== declaracion.id);
     if (anterior) {
@@ -434,9 +433,9 @@ export function metricasLectura(declaracion: DeclaracionProbidad | null): Metric
  * Genera la lectura de una declaración. Los párrafos sin datos suficientes se
  * omiten; la advertencia aclara siempre qué no se afirma.
  */
-export function lecturaParaDeclaracion(declaracion: DeclaracionProbidad | null): LecturaDeclaracion {
+export function lecturaParaDeclaracion(declaracion: DeclaracionProbidad | null, historial: DeclaracionProbidad[] = []): LecturaDeclaracion {
   if (!declaracion) return { parrafos: [], advertencia: ADVERTENCIA_LECTURA, metricas: [] };
-  const constructores = [parrafoBienes, parrafoObligaciones, parrafoActividades, parrafoAspectos];
+  const constructores = [parrafoBienes, parrafoObligaciones, parrafoActividades, (registro: DeclaracionProbidad) => parrafoAspectos(registro, historial)];
   const parrafos = constructores
     .map((construir) => construir(declaracion))
     .filter((parrafo): parrafo is ParrafoLectura => parrafo !== null);

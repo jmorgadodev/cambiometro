@@ -6,24 +6,25 @@ import {
   DOCUMENTO_NO_DISPONIBLE,
   MATERIA_NO_ESPECIFICADA,
   SERVICIOS_NO_ESPECIFICADOS,
-  asesoriasParaPolitico,
-  fuentesAsesorias,
-  proveedoresParaPolitico,
   resumenAsesorias,
   type ActividadProveedorAsesoria,
+  crearConsultaAsesorias,
+  type FuenteAsesorias,
   type AsesoriaRecord,
   type ContratoProveedorAsesoria,
   type DocumentoProveedorAsesoria,
   type EstadoDocumentoAsesoria,
   type ProveedorAsesoria,
   type TipoPersonaAsesoria,
-} from "@/lib/ficha-asesorias";
+} from "@/lib/ficha-asesorias-model";
 import { lecturaAsesorias } from "@/lib/lectura-asesorias";
 import { formatCLP } from "@/lib/format";
 import styles from "./AuthorityAsesorias.module.css";
 
 interface Props {
   nombreCompleto: string;
+  registrosPublicados: AsesoriaRecord[];
+  fuentesPublicadas: FuenteAsesorias[];
 }
 
 const MESES = [
@@ -197,8 +198,9 @@ export function filtrarRegistrosAsesoria(
   });
 }
 
-export default function AuthorityAsesorias({ nombreCompleto }: Props) {
-  const registros = useMemo(() => asesoriasParaPolitico(nombreCompleto), [nombreCompleto]);
+export default function AuthorityAsesorias({ nombreCompleto, registrosPublicados, fuentesPublicadas }: Props) {
+  const { asesoriasParaPolitico, fuentesAsesorias, proveedoresParaPolitico } = useMemo(() => crearConsultaAsesorias({ generatedAt: "", sources: fuentesPublicadas, records: registrosPublicados }), [registrosPublicados, fuentesPublicadas]);
+  const registros = useMemo(() => asesoriasParaPolitico(nombreCompleto), [nombreCompleto, asesoriasParaPolitico]);
   const selectorAnio = useId();
   const selectorMes = useId();
   const selectorProveedor = useId();
@@ -224,7 +226,7 @@ export default function AuthorityAsesorias({ nombreCompleto }: Props) {
   const resumen = useMemo(() => resumenAsesorias(filtrados, null), [filtrados]);
   const proveedores = useMemo(
     () => proveedoresParaPolitico(nombreCompleto, { registros: filtrados }),
-    [nombreCompleto, filtrados],
+    [nombreCompleto, filtrados, proveedoresParaPolitico],
   );
   const lectura = useMemo(() => lecturaAsesorias(proveedores, resumen), [proveedores, resumen]);
 

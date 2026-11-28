@@ -11,7 +11,7 @@ import {
   resumenViajes,
   type ResumenViajes,
   type ViajeRecord,
-} from "./ficha-viajes";
+} from "./ficha-viajes-model";
 import type { MetricaLectura, ParrafoLectura } from "./lectura-cambiometro";
 
 export interface LecturaViajes {

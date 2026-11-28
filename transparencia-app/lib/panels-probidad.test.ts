@@ -1,3 +1,4 @@
+import * as datosProbidad from "./ficha-probidad";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { createElement } from "react";
@@ -14,10 +15,10 @@ function fuente(ruta: string): string {
 const codigo = fuente("components/politico/AuthorityProbidad.tsx");
 const css = fuente("components/politico/AuthorityProbidad.module.css");
 const html = renderToStaticMarkup(
-  createElement(AuthorityProbidad, { nombreCompleto: "Fabiola Campillai Rojas" }),
+  createElement(AuthorityProbidad, { nombreCompleto: "Fabiola Campillai Rojas", declaraciones: datosProbidad.declaracionesParaPolitico("Fabiola Campillai Rojas") }),
 );
 const fabiola = declaracionPorId("1728443")!;
-const lectura = lecturaParaDeclaracion(fabiola);
+const lectura = lecturaParaDeclaracion(fabiola, datosProbidad.declaracionesParaPolitico(fabiola.nombreCompleto));
 const metricas = metricasLectura(fabiola);
 
 function bloque(desde: string, hasta: string): string {
@@ -223,7 +224,7 @@ describe("panel de patrimonio e intereses con tres niveles de consulta", () => {
     expect(codigo).not.toMatch(/\bfetch\s*\(/);
     expect(codigo).toContain("declaracionesParaPolitico(nombreCompleto)");
     expect(codigo).toContain("resumenDeclaracion(declaracion)");
-    expect(codigo).toContain("lecturaParaDeclaracion(declaracion)");
+    expect(codigo).toContain("lecturaParaDeclaracion(declaracion, declaraciones)");
     expect(codigo).toContain("metricasLectura(declaracion)");
     expect(codigo).toContain("categoriasSinInformacion(declaracion)");
     expect(codigo).not.toMatch(/parientes\.|familiaresCount|estadoCivil/);

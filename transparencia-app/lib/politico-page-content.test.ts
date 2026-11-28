@@ -93,21 +93,21 @@ describe("contenido verificable de la ficha política", () => {
     expect(page).not.toContain("dieta:");
   });
 
-  it("los tres paneles cargan sus propios datos y conservan sus anclas", () => {
+  it("el servidor entrega sólo los registros de la ficha y conserva las anclas", () => {
     expect(page).toContain('import AuthorityProbidad from "@/components/politico/AuthorityProbidad";');
     expect(page).toContain('import AuthorityViajes from "@/components/politico/AuthorityViajes";');
     expect(page).toContain('import AuthorityAsesorias from "@/components/politico/AuthorityAsesorias";');
     expect(page).toContain('id="seccion-probidad"');
     expect(page).toContain('id="seccion-viajes"');
     expect(page).toContain('id="asesorias-externas"');
-    expect(page).toContain("<AuthorityProbidad nombreCompleto={pol.nombre_completo} />");
-    expect(page).toContain("<AuthorityViajes nombreCompleto={pol.nombre_completo} />");
-    expect(page).toContain("<AuthorityAsesorias nombreCompleto={pol.nombre_completo} />");
+    expect(page).toContain("<AuthorityProbidad nombreCompleto={pol.nombre_completo} declaraciones={declaracionesParaPolitico(pol.nombre_completo)} />");
+    expect(page).toContain("<AuthorityViajes nombreCompleto={pol.nombre_completo} registrosPublicados={viajesParaPolitico(pol.nombre_completo)} fuentesPublicadas={fuentesViajes} />");
+    expect(page).toContain("<AuthorityAsesorias nombreCompleto={pol.nombre_completo} registrosPublicados={asesoriasParaPolitico(pol.nombre_completo)} fuentesPublicadas={fuentesAsesorias} />");
     expect(page).not.toContain("registro={probidad}");
     expect(page).not.toContain("registros={viajes}");
     expect(page).not.toContain("urlPortalOficial");
     expect(page).not.toContain("probidadParaPolitico");
-    expect(page).not.toContain("viajesParaPolitico");
+    expect(page).toContain("viajesParaPolitico(pol.nombre_completo)");
   });
 
   it("mantiene los anclas de patrimonio, viajes y asesorías con o sin datos previos", () => {

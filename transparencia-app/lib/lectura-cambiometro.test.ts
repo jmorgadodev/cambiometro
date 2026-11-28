@@ -17,7 +17,7 @@ describe("lecturaParaDeclaracion", () => {
   it("Fabiola (Id 1728443): cifras exactas, créditos, actividad del cónyuge y advertencia", () => {
     const declaracion = declaracionPorId("1728443");
     expect(declaracion).not.toBeNull();
-    const lectura = lecturaParaDeclaracion(declaracion);
+    const lectura = lecturaParaDeclaracion(declaracion, REGISTROS_PROBIDAD);
     const texto = textoDe(lectura);
 
     expect(texto).toContain("41.998.788");
@@ -52,7 +52,7 @@ describe("lecturaParaDeclaracion", () => {
       REGISTROS_PROBIDAD[REGISTROS_PROBIDAD.length - 1],
     ];
     for (const declaracion of seleccion) {
-      const lectura = lecturaParaDeclaracion(declaracion);
+      const lectura = lecturaParaDeclaracion(declaracion, REGISTROS_PROBIDAD);
       expect(textoDe(lectura)).not.toMatch(PALABRAS_PROHIBIDAS);
       expect(JSON.stringify(lectura.parrafos)).not.toMatch(/\b(compra|venta|enajenó|adquirió|compró|vendió)\b/i);
     }
@@ -66,7 +66,7 @@ describe("lecturaParaDeclaracion", () => {
       && registro.pasivos.deudas.length === 0
       && registro.pasivos.deudasPensionAlimentos.length === 0);
     expect(sinObligaciones).toBeDefined();
-    const titulos = lecturaParaDeclaracion(sinObligaciones!).parrafos.map((parrafo) => parrafo.titulo);
+    const titulos = lecturaParaDeclaracion(sinObligaciones!, REGISTROS_PROBIDAD).parrafos.map((parrafo) => parrafo.titulo);
     expect(titulos).not.toContain("Obligaciones");
 
     const vacia = lecturaParaDeclaracion(null);
@@ -75,7 +75,7 @@ describe("lecturaParaDeclaracion", () => {
   });
 
   it("describe la concentración por registros y las diferencias sin inferir operaciones", () => {
-    const lectura = lecturaParaDeclaracion(declaracionPorId("1728443"));
+    const lectura = lecturaParaDeclaracion(declaracionPorId("1728443"), REGISTROS_PROBIDAD);
     const aspectos = lectura.parrafos.find((parrafo) => parrafo.titulo === "Aspectos relevantes");
     expect(aspectos).toBeDefined();
     expect(aspectos!.texto).toMatch(/por número de registros/i);
@@ -128,7 +128,7 @@ describe("metricasLectura", () => {
   });
 
   it("la metodología vive sólo en métricas, nunca en el texto de los párrafos", () => {
-    const lectura = lecturaParaDeclaracion(fabiola);
+    const lectura = lecturaParaDeclaracion(fabiola, REGISTROS_PROBIDAD);
     expect(lectura.metricas).toEqual(metricas);
     for (const parrafo of lectura.parrafos) {
       expect(parrafo.texto).not.toMatch(NOMBRES_TECNICOS);

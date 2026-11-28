@@ -13,7 +13,7 @@ import {
   SERVICIOS_NO_ESPECIFICADOS,
   type ProveedorAsesoria,
   type ResumenAsesorias,
-} from "./ficha-asesorias";
+} from "./ficha-asesorias-model";
 import type { MetricaLectura, ParrafoLectura } from "./lectura-cambiometro";
 
 export interface LecturaAsesorias {

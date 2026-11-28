@@ -1,3 +1,4 @@
+import * as datosAsesorias from "./ficha-asesorias";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -14,8 +15,8 @@ const BOBADILLA = "Sergio Bobadilla Muñoz";
 const registros = asesoriasParaPolitico(FABIOLA);
 const proveedores = proveedoresParaPolitico(FABIOLA);
 const resumen = resumenAsesorias(registros, null);
-const fabiolaHtml = renderToStaticMarkup(createElement(AuthorityAsesorias, { nombreCompleto: FABIOLA }));
-const bobadillaHtml = renderToStaticMarkup(createElement(AuthorityAsesorias, { nombreCompleto: BOBADILLA }));
+const fabiolaHtml = renderToStaticMarkup(createElement(AuthorityAsesorias, { nombreCompleto: FABIOLA, registrosPublicados: datosAsesorias.asesoriasParaPolitico(FABIOLA), fuentesPublicadas: datosAsesorias.fuentesAsesorias }));
+const bobadillaHtml = renderToStaticMarkup(createElement(AuthorityAsesorias, { nombreCompleto: BOBADILLA, registrosPublicados: datosAsesorias.asesoriasParaPolitico(BOBADILLA), fuentesPublicadas: datosAsesorias.fuentesAsesorias }));
 const ambosHtml = [fabiolaHtml, bobadillaHtml];
 
 const NOTA_MONTOS = "Los registros actualmente consultados no contienen montos de honorarios verificables";

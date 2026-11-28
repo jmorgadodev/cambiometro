@@ -18,3 +18,8 @@ Se conserva la modificación local de AGENTS.md fuera de esta entrega. No se eje
 
 ## Estado
 En preparación. Completar PR, ejecuciones, SHA, release-set y despliegues tras su verificación.
+
+## Corrección del control de arquitectura durante la publicación
+El primer CI detectó que los checkpoints previos importaban snapshots de 3,7–21,9 MB desde módulos alcanzables por el cliente. No se relajó el límite de 200 KB: se separaron consultas puras y lecturas de servidor. Cada página ahora serializa sólo las declaraciones, viajes y asesorías del parlamentario consultado. Se conservan todos los archivos originales, fuentes, importes e historiales; no se reextrae información ni se cambia el almacenamiento remoto.
+
+Las 107 pruebas de los módulos pasaron después del cambio; tres regresiones adicionales comparan las consultas limitadas con los datos del servidor y comprueban que no incorporen personas ajenas. Chrome móvil confirmó comparación, $99.498.788 de avalúos, $4.815.485 de viáticos y el proveedor de la ficha revisada. Sin errores de cliente. Se cancelaron únicamente las compilaciones anteriores de esta entrega para no producir artefactos descartables.

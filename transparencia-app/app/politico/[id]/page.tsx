@@ -1,3 +1,6 @@
+import { declaracionesParaPolitico } from "@/lib/ficha-probidad";
+import { viajesParaPolitico, fuentesViajes } from "@/lib/ficha-viajes";
+import { asesoriasParaPolitico, fuentesAsesorias } from "@/lib/ficha-asesorias";
 import SourceLink from "@/components/data/SourceLink";
 
 import type { Metadata } from "next";
@@ -484,7 +487,7 @@ export default async function PoliticoPage({ params }: Props) {
                   : apoyoSenador?.asignacion?.source_url ?? "https://www.senado.cl/transparencia/personal-de-apoyo-senadores"}
               />
             </div>),
-    asesorias: (<div id="asesorias-externas"><AuthorityAsesorias nombreCompleto={pol.nombre_completo} /></div>),
+    asesorias: (<div id="asesorias-externas"><AuthorityAsesorias nombreCompleto={pol.nombre_completo} registrosPublicados={asesoriasParaPolitico(pol.nombre_completo)} fuentesPublicadas={fuentesAsesorias} /></div>),
     votaciones: (<><PoliticoActivityMetrics data={headerData} includeCosts={false} /><div className="container-main politico-editorial-profile__context" style={{ paddingTop: "1rem" }}>
         <p style={{ margin: 0, color: "var(--text-muted)", fontSize: "0.82rem" }}>
           Cohesión de bancada: En revisión. La afiliación del catálogo no acredita pertenencia histórica a la fecha de cada voto.
@@ -500,8 +503,8 @@ export default async function PoliticoPage({ params }: Props) {
           </div>
           <VotacionesHistorial votaciones={votacionesFila} cargo={pol.cargo} />
         </div></>),
-    probidad: (<div id="seccion-probidad"><AuthorityProbidad nombreCompleto={pol.nombre_completo} /></div>),
-    viajes: (<div id="seccion-viajes"><AuthorityViajes nombreCompleto={pol.nombre_completo} /></div>),
+    probidad: (<div id="seccion-probidad"><AuthorityProbidad nombreCompleto={pol.nombre_completo} declaraciones={declaracionesParaPolitico(pol.nombre_completo)} /></div>),
+    viajes: (<div id="seccion-viajes"><AuthorityViajes nombreCompleto={pol.nombre_completo} registrosPublicados={viajesParaPolitico(pol.nombre_completo)} fuentesPublicadas={fuentesViajes} /></div>),
     fuentes: (<AuthorityProfileSources chamber={pol.cargo} />),
   };
   return (

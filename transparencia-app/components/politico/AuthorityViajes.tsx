@@ -1,23 +1,25 @@
 "use client";
 
 import { useId, useMemo, useState } from "react";
-import { camaraParaPolitico } from "@/lib/ficha-asesorias";
+import { camaraParaPolitico } from "@/lib/ficha-asesorias-model";
 import {
   SIN_ENLACE_DIRECTO,
-  fuentesViajes,
   resumenViajes,
-  viajesParaPolitico,
   type EstadoMontoViaje,
   type GrupoVisualViaje,
   type NaturalezaMonto,
+  crearConsultaViajes,
+  type FuenteViajes,
   type ViajeRecord,
-} from "@/lib/ficha-viajes";
+} from "@/lib/ficha-viajes-model";
 import { formatCLP } from "@/lib/format";
 import { lecturaViajes } from "@/lib/lectura-viajes";
 import styles from "./AuthorityViajes.module.css";
 
 interface Props {
   nombreCompleto: string;
+  registrosPublicados: ViajeRecord[];
+  fuentesPublicadas: FuenteViajes[];
 }
 
 const GRUPOS: { clave: GrupoVisualViaje; etiqueta: string }[] = [
@@ -159,8 +161,9 @@ function porAnio(registros: ViajeRecord[]): [string, ViajeRecord[]][] {
   return [...grupos.entries()];
 }
 
-export default function AuthorityViajes({ nombreCompleto }: Props) {
-  const registros = useMemo(() => viajesParaPolitico(nombreCompleto), [nombreCompleto]);
+export default function AuthorityViajes({ nombreCompleto, registrosPublicados, fuentesPublicadas }: Props) {
+  const { fuentesViajes, viajesParaPolitico } = useMemo(() => crearConsultaViajes({ generatedAt: "", sources: fuentesPublicadas, records: registrosPublicados }), [registrosPublicados, fuentesPublicadas]);
+  const registros = useMemo(() => viajesParaPolitico(nombreCompleto), [nombreCompleto, viajesParaPolitico]);
   const camara = useMemo(() => camaraParaPolitico(nombreCompleto), [nombreCompleto]);
   const selectorAnio = useId();
   const selectorTipo = useId();
@@ -253,7 +256,7 @@ export default function AuthorityViajes({ nombreCompleto }: Props) {
           .sort((a, b) => registros.filter((viaje) => viaje.fuente === b).length
             - registros.filter((viaje) => viaje.fuente === a).length)[0];
     return fuentesViajes.find((fuente) => fuente.fuente === preferida) ?? null;
-  }, [camara, registros]);
+  }, [camara, registros, fuentesViajes]);
 
   return (
     <section id="viajes-misiones" className={styles.panel} aria-labelledby="viajes-title">
