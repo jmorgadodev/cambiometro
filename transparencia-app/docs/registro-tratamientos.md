@@ -31,7 +31,7 @@ Registro de los tratamientos de datos personales efectuados por El Cambiómetro,
 ### Anonimización
 
 - Las direcciones IP del canal y del registro de seguridad se guardan como hash irreversible (`sha256` sobre `req:<ip>`), nunca en claro.
-- El RUT de personas naturales no se recopila, publica ni expone en API o búsqueda (ver `matriz-rut.md` y `lib/rut-exposure.test.ts`).
+- El RUT/RUN de personas naturales no se publica ni se expone en API o búsqueda (ver `matriz-rut.md` y `lib/rut-exposure.test.ts`). En InfoProbidad se procesa sólo en un canal interno: se transforma con HMAC-SHA-256 (`FICHA_PROBIDAD_HMAC_SECRET`, mínimo 32 caracteres) para deduplicar declaraciones; si no hay secreto configurado no se emite HMAC y el valor nunca se registra en claro. Es un tratamiento interno de minimización, no una publicación.
 
 ## Plazos de respuesta
 

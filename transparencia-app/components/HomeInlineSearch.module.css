@@ -1,0 +1,15 @@
+.relationship :global(.home-query__result-copy) :is(strong, small) {
+  overflow:visible;
+  white-space:normal;
+  text-overflow:clip;
+  overflow-wrap:anywhere;
+  line-height:1.5;
+}
+.relationship :global(.home-query__result-copy) strong { font-size:.85rem; }
+.relationship :global(.home-query__result-copy) small { font-size:.78rem; }
+@media (max-width:640px) {
+  .relationship { grid-template-columns:minmax(0,1fr) auto; row-gap:.45rem; padding:.8rem .5rem; }
+  .relationship :global(.home-query__result-type) { grid-column:1; grid-row:1; justify-self:start; }
+  .relationship :global(.home-query__result-copy) { grid-column:1; grid-row:2; }
+  .relationship > span:last-child { grid-column:2; grid-row:1 / 3; }
+}

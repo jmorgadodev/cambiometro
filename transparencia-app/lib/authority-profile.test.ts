@@ -1,22 +1,57 @@
 import {describe,expect,it} from "vitest";
 import {authoritySections,resolveAuthoritySection,latestProfileAmount} from "./authority-profile";
 describe("navegación de la ficha",()=>{
-  const all=authoritySections({hasElectionData:true,hasExternalAdvisories:true});
-  it("abre resumen y conserva los enlaces anteriores",()=>{
-    expect(resolveAuthoritySection("",all).id).toBe("resumen");
-    expect(resolveAuthoritySection("#seccion-gastos",all).id).toBe("gastos");
-    expect(resolveAuthoritySection("#costo-mensual",all).id).toBe("dieta");
-    expect(resolveAuthoritySection("#bloque-formacion-dip",all).id).toBe("antecedentes");
-    expect(resolveAuthoritySection("#seccion-lobby",all).id).toBe("antecedentes");
-  });
-  it("oculta opciones sin datos y resuelve hashes ajenos o mal formados",()=>{
-    const sections=authoritySections({hasElectionData:false,hasExternalAdvisories:false});
-    expect(sections.some(s=>s.id==="eleccion"||s.id==="asesorias")).toBe(false);
-    for(const hash of ["#seccion-electoral","#asesorias-externas","#no-existe","#%E0%A4%A"]){expect(resolveAuthoritySection(hash,sections).id).toBe("resumen");}
-  });
-  it("cada apartado tiene destino único y descripción propia",()=>{
+  const all=authoritySections();
+  it("consta de ocho secciones exactas en el orden acordado",()=>{
+    expect(all.map(s=>[s.id,s.href,s.label])).toEqual([
+      ["resumen","#resumen-ficha","Resumen"],
+      ["gastos","#seccion-gastos","Gastos rendidos"],
+      ["personal","#seccion-asesores","Personal de apoyo"],
+      ["asesorias","#asesorias-externas","Asesorías externas"],
+      ["viajes","#seccion-viajes","Viajes y misiones"],
+      ["probidad","#seccion-probidad","Patrimonio e intereses"],
+      ["votaciones","#seccion-votaciones","Votaciones"],
+      ["fuentes","#fuentes-ficha","Fuentes y alcance"],
+    ]);
+    expect(all).toHaveLength(8);
+    expect(all.some(s=>["antecedentes","eleccion","dieta"].includes(s.id))).toBe(false);
     expect(new Set(all.map(s=>s.href)).size).toBe(all.length);
     expect(all.every(s=>s.description.length>0)).toBe(true);
+  });
+  it("no condiciona las secciones a la disponibilidad de datos",()=>{
+    expect(authoritySections({hasElectionData:false,hasExternalAdvisories:false,hasProbidad:false,hasViajes:false})).toEqual(all);
+    expect(authoritySections({hasElectionData:true,hasExternalAdvisories:true,hasProbidad:true,hasViajes:true})).toEqual(all);
+  });
+  it("redirige los alias de dieta y resultado electoral al resumen",()=>{
+    for(const hash of ["#costo-mensual","#dieta-parlamentaria","#seccion-electoral"]){
+      expect(resolveAuthoritySection(hash,all).id).toBe("resumen");
+    }
+  });
+  it("redirige los alias de patrimonio a probidad",()=>{
+    const section=all.find(s=>s.id==="probidad")!;
+    expect(section.href).toBe("#seccion-probidad");
+    expect(section.label).toBe("Patrimonio e intereses");
+    expect(section.aliases).toEqual(["declaracion-probidad","enlace-infoprobidad-oficial","bloque-formacion-dip"]);
+    for(const hash of ["#seccion-probidad","#declaracion-probidad","#enlace-infoprobidad-oficial","#bloque-formacion-dip"]){
+      expect(resolveAuthoritySection(hash,all).id).toBe("probidad");
+    }
+  });
+  it("redirige los alias de viajes y misiones, incluido el antiguo lobby",()=>{
+    const section=all.find(s=>s.id==="viajes")!;
+    expect(section.href).toBe("#seccion-viajes");
+    expect(section.label).toBe("Viajes y misiones");
+    expect(section.aliases).toEqual(["seccion-lobby","viajes-misiones","seccion-viajes-misiones"]);
+    for(const hash of ["#seccion-viajes","#seccion-lobby","#viajes-misiones","#seccion-viajes-misiones"]){
+      expect(resolveAuthoritySection(hash,all).id).toBe("viajes");
+    }
+  });
+  it("resuelve cada ancla canónica y cae a resumen para hashes desconocidos o mal formados",()=>{
+    for(const section of all){
+      expect(resolveAuthoritySection(section.href,all).id).toBe(section.id);
+    }
+    for(const hash of ["","#no-existe","#seccion-trayectoria","#chip-profesion-bcn","#camara-historical-title","#%E0%A4%A"]){
+      expect(resolveAuthoritySection(hash,all).id).toBe("resumen");
+    }
   });
 });
 describe("componentes financieros del resumen",()=>{

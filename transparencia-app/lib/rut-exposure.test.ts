@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { listEntities, searchEntities, getEntity } from "@/lib/data-platform-v1";
+import { publicLegalRutValue } from "@/lib/public-legal-rut";
 
 const RUT_PATTERN = /\b\d{1,2}(?:\.\d{3}){2}-[0-9kK]\b/;
 
@@ -48,6 +49,19 @@ describe("no-exposición de RUT en API y búsqueda", () => {
     const entity = getEntity(sample.id);
     expect(entity).toBeDefined();
     expect(hasRutLikeValue(entity)).toBe(false);
+  });
+
+  it("la búsqueda de RUT descarta CL-RUT marcados como públicos en entidades `person`", () => {
+    const personIdentifier = {
+      scheme: "CL-RUT", value: "12.345.678-5", isPublic: true, kind: "person",
+    };
+    const legalIdentifier = {
+      scheme: "CL-RUT", value: "77.696.595-2", isPublic: true, kind: "legal_entity",
+    };
+
+    expect(publicLegalRutValue(personIdentifier)).toBeNull();
+    expect(publicLegalRutValue({ ...personIdentifier, scheme: "CL-RUN" })).toBeNull();
+    expect(publicLegalRutValue(legalIdentifier)).toBe("776965952");
   });
 
   it("las entidades jurídicas conservan RUT solo como identificador público de fuente", () => {

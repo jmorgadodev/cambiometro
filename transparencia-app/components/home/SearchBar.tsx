@@ -1,3 +1,4 @@
+import { loadParliamentaryStaffSearch } from "@/lib/parliamentary-staff-search-data";
 import Link from "next/link";
 import HomeInlineSearch from "@/components/HomeInlineSearch";
 import { ArrowRight, FileText, HeartHandshake, MapPin, TrendingUp, User, Vote } from "./Icons";
@@ -12,13 +13,14 @@ const DIRECT_EXPLORATION_ITEMS = [
 ] as const;
 
 export function SearchBar() {
+  const staffIndex = loadParliamentaryStaffSearch();
   return (
     <section id="buscador" className="editorial-search-hub" aria-labelledby="home-search-heading">
       <div className="editorial-search-hub__card">
         <p className="eyebrow">BUSCA EN LOS DATOS PÚBLICOS</p>
         <h2 id="home-search-heading">Encuentra la evidencia pública</h2>
         <p>Busca registros publicados y revisa su fuente original.</p>
-        <HomeInlineSearch />
+        <HomeInlineSearch staffIndex={staffIndex} />
         <div className="mt-6 pt-5 border-t border-border">
           <h3 className="text-[11px] font-mono font-bold uppercase tracking-wider text-text-3 mb-3">Explora directamente</h3>
           <div className="grid grid-cols-1 min-[460px]:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3">

@@ -4,9 +4,12 @@ import Link from "next/link";
 import { FormEvent, useEffect, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { interleaveDistinctSearchResults, resolveHomeSearchTarget, resolveSearchResultUrl } from "@/lib/home-search-routing";
+import { EMPTY_STAFF_SEARCH_INDEX, searchParliamentaryStaff, type StaffSearchIndex } from "@/lib/parliamentary-staff-search";
 import { publicApiUrl } from "@/lib/public-api-origin";
 
-type SearchResultType = "politico" | "persona" | "municipalidad" | "funcionario" | "entidad" | "proveedor" | "organismo" | "remuneracion";
+import styles from "./HomeInlineSearch.module.css";
+
+type SearchResultType = "asesor" | "politico" | "persona" | "municipalidad" | "funcionario" | "entidad" | "proveedor" | "organismo" | "remuneracion";
 
 interface SearchResult {
   type: SearchResultType;
@@ -32,6 +35,7 @@ interface SearchPayload {
 }
 
 const TYPE_LABELS: Record<SearchResultType, string> = {
+  asesor: "Vínculo parlamentario",
   politico: "Autoridad",
   persona: "Autoridad",
   municipalidad: "Municipalidad",
@@ -144,7 +148,7 @@ function flattenResults(payload: SearchPayload) {
   return [...unique.values()].slice(0, 8);
 }
 
-export default function HomeInlineSearch() {
+export default function HomeInlineSearch({ staffIndex = EMPTY_STAFF_SEARCH_INDEX }: {staffIndex?: StaffSearchIndex}) {
   const router = useRouter();
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResult[]>([]);
@@ -165,12 +169,17 @@ export default function HomeInlineSearch() {
       setIsLoading(true);
       setError(null);
       setResults([]);
+      const staffResults = searchParliamentaryStaff(staffIndex, normalizedQuery, 8);
       let workerResults: SearchResult[] = [];
       let remunerationResults: SearchResult[] = [];
       let successfulSources = 0;
       const publish = () => {
-        if (!controller.signal.aborted) setResults(interleaveDistinctSearchResults(workerResults, remunerationResults));
+        if (!controller.signal.aborted) {
+          const remote = interleaveDistinctSearchResults(workerResults, remunerationResults);
+          setResults(interleaveDistinctSearchResults([...staffResults, ...remote], []));
+        }
       };
+      publish();
       try {
         const workerRequest =
           fetch(publicApiUrl(`/api/v1/search?q=${encodeURIComponent(normalizedQuery)}`), { signal: controller.signal })
@@ -187,7 +196,7 @@ export default function HomeInlineSearch() {
           publish();
         });
         await Promise.allSettled([workerRequest, remunerationRequest]);
-        if (!controller.signal.aborted && successfulSources === 0) {
+        if (!controller.signal.aborted && successfulSources === 0 && staffResults.length === 0) {
           setError("No fue posible consultar el índice público. Puedes abrir la búsqueda completa.");
         }
       } catch (requestError) {
@@ -204,7 +213,7 @@ export default function HomeInlineSearch() {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [query]);
+  }, [query, staffIndex]);
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -240,6 +249,8 @@ export default function HomeInlineSearch() {
             onChange={(event) => {
               const nextQuery = event.target.value;
               setQuery(nextQuery);
+              setResults([]);
+              setIsLoading(nextQuery.trim().length >= 2);
               if (nextQuery.trim().length < 2) {
                 setResults([]);
                 setError(null);
@@ -248,6 +259,17 @@ export default function HomeInlineSearch() {
               setIsOpen(true);
             }}
             onFocus={() => setIsOpen(true)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                event.preventDefault();
+                setIsOpen(false);
+              }
+              if (event.key === "ArrowDown" && results.length > 0) {
+                event.preventDefault();
+                setIsOpen(true);
+                window.requestAnimationFrame(() => wrapperRef.current?.querySelector<HTMLElement>('[role="option"]')?.focus());
+              }
+            }}
             role="combobox"
             aria-autocomplete="list"
             aria-controls={listboxId}
@@ -256,7 +278,7 @@ export default function HomeInlineSearch() {
           />
           <button type="submit">Buscar</button>
         </div>
-        <small>Busca diputados, senadores, autoridades, remuneraciones, comunas y entidades.</small>
+        <small>Busca parlamentarios, personal de apoyo, asesorías, autoridades, remuneraciones y entidades.</small>
       </form>
 
       {showResults && (
@@ -283,13 +305,13 @@ export default function HomeInlineSearch() {
                   href={resolveSearchResultUrl(result)}
                   role="option"
                   aria-selected="false"
-                  className="home-query__result"
+                  className={`home-query__result ${result.type === "asesor" ? styles.relationship : ""}`}
                   onClick={() => setIsOpen(false)}
                 >
                   <span className="home-query__result-type">{TYPE_LABELS[result.type] ?? "Registro"}</span>
                   <span className="home-query__result-copy">
                     <strong>{result.nombre}</strong>
-                    <small>{[result.cargo ?? result.alcalde, result.partido, result.region ?? result.organo].filter(Boolean).join(" · ") || "Ver ficha y evidencia"}</small>
+                    <small>{[result.cargo ?? result.alcalde, result.partido, result.region ?? result.organo, result.type === "asesor" ? result.periodo : null].filter(Boolean).join(" · ") || "Ver ficha y evidencia"}</small>
                   </span>
                   <span aria-hidden="true">→</span>
                 </Link>

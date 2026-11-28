@@ -2,19 +2,25 @@ import { latestPublishedPeriod } from "./month-periods";
 
 export interface AuthoritySection { id: string; href: string; label: string; description: string; aliases: readonly string[] }
 const sections: AuthoritySection[] = [
-  { id: "resumen", href: "#resumen-ficha", label: "Resumen", description: "Lo esencial y sus períodos", aliases: [] },
+  { id: "resumen", href: "#resumen-ficha", label: "Resumen", description: "Lo esencial y sus períodos", aliases: ["costo-mensual", "dieta-parlamentaria", "seccion-electoral"] },
   { id: "gastos", href: "#seccion-gastos", label: "Gastos rendidos", description: "Meses, categorías e ítems", aliases: [] },
-  { id: "personal", href: "#seccion-asesores", label: "Personal y asesores", description: "Nóminas e importes publicados", aliases: [] },
+  { id: "personal", href: "#seccion-asesores", label: "Personal de apoyo", description: "Nóminas e importes publicados", aliases: [] },
   { id: "asesorias", href: "#asesorias-externas", label: "Asesorías externas", description: "Contratos y períodos", aliases: [] },
-  { id: "dieta", href: "#dieta-parlamentaria", label: "Dieta y períodos", description: "Referencia oficial y componentes", aliases: ["costo-mensual"] },
+  { id: "viajes", href: "#seccion-viajes", label: "Viajes y misiones", description: "Misiones, pasajes y registro de viajes", aliases: ["seccion-lobby", "viajes-misiones", "seccion-viajes-misiones"] },
+  { id: "probidad", href: "#seccion-probidad", label: "Patrimonio e intereses", description: "Declaración, bienes y vínculos", aliases: ["declaracion-probidad", "enlace-infoprobidad-oficial", "bloque-formacion-dip"] },
   { id: "votaciones", href: "#seccion-votaciones", label: "Votaciones", description: "Historial y votos emitidos", aliases: [] },
-  { id: "eleccion", href: "#seccion-electoral", label: "Elección 2025", description: "Resultados publicados", aliases: [] },
-  { id: "antecedentes", href: "#seccion-trayectoria", label: "Antecedentes", description: "Timeline, militancias y declaración", aliases: ["declaracion-probidad", "seccion-lobby", "bloque-formacion-dip", "chip-profesion-bcn", "camara-historical-title", "enlace-infoprobidad-oficial"] },
   { id: "fuentes", href: "#fuentes-ficha", label: "Fuentes y alcance", description: "Procedencia y límites de lectura", aliases: [] },
 ];
 
-export function authoritySections({hasElectionData,hasExternalAdvisories=false}:{hasElectionData:boolean;hasExternalAdvisories?:boolean}): AuthoritySection[] {
-  return sections.filter(s => (s.id !== "eleccion" || hasElectionData) && (s.id !== "asesorias" || hasExternalAdvisories));
+/** La ficha siempre tiene las mismas ocho secciones; los datos ausentes se muestran como no informados. */
+export function authoritySections(_legacyOptions?: {
+  hasElectionData?: boolean;
+  hasExternalAdvisories?: boolean;
+  hasProbidad?: boolean;
+  hasViajes?: boolean;
+}): AuthoritySection[] {
+  void _legacyOptions;
+  return sections;
 }
 export function resolveAuthoritySection(hash:string,available:readonly AuthoritySection[]):AuthoritySection {
   let anchor="";try { anchor=decodeURIComponent(hash.replace(/^#/,"")); } catch { /* Un hash ajeno no impide consultar la ficha. */ }

@@ -1,6 +1,7 @@
 import { gunzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { buildLakePlan } from "../scripts/etl/lake.mjs";
+import { publicLegalRutValue } from "./public-legal-rut";
 
 const recordAsset = (plan: ReturnType<typeof buildLakePlan>, prefix: string) => plan.assets.find((asset) => asset.key.startsWith(`${prefix}/records-`) && asset.key.endsWith(".jsonl.gz"));
 const entityAsset = (plan: ReturnType<typeof buildLakePlan>, sourceId: string) => plan.assets.find((asset) => asset.key.startsWith(`entities/v1/${sourceId}-`) && asset.key.endsWith(".jsonl.gz"));
@@ -325,7 +326,7 @@ describe("plan de publicación del lago estático", () => {
     expect(gunzipSync(index.data).toString("utf8")).toContain('"toId":"public-body-camara"');
   });
 
-  it("publica entidades y relaciones InfoLobby con RUT jurídico oficial", () => {
+  it("publica entidades y relaciones InfoLobby con RUT jurídico oficial, nunca en personas", () => {
     const plan = buildLakePlan({ actualizado_en: "2026-07-05T12:00:00Z", fuentes: { infolobby: [{
       id: "audiencia-1", fecha: "2026-07-05", kind: "lobby", lobby_event_kind: "audience", url: "https://www.infolobby.cl/oficial",
       entities: [
@@ -337,9 +338,17 @@ describe("plan de publicación del lago estático", () => {
     }] } });
     const entities = entityAsset(plan, "infolobby")!;
     const entityText = gunzipSync(entities.data).toString("utf8");
-    expect(entityText).toContain('"rut_juridico":"77.696.595-2"');
+    const published = entityText.trim().split("\n").map((line) => JSON.parse(line)) as Array<{
+      id: string; kind: string; rut_juridico?: string; identifiers: Array<{ scheme: string; value: string; isPublic: boolean }>;
+    }>;
+    expect(published.filter((entity) => entity.rut_juridico === "77.696.595-2").map((entity) => entity.id)).toEqual(["legal-cl-776965952"]);
     expect(entityText).toContain('"scheme":"CL-RUT"');
-    expect(entityText.split('"rut_juridico":"77.696.595-2"')).toHaveLength(2);
+    const person = published.find((entity) => entity.kind === "person" && entity.id === "person-infolobby-malicioso")!;
+    expect(person.rut_juridico).toBeUndefined();
+    // Aunque la entidad trayera un CL-RUT, la búsqueda pública lo descarta por `kind`.
+    expect(person.identifiers.some((identifier) => publicLegalRutValue({ ...identifier, kind: person.kind }) !== null)).toBe(false);
+    const legal = published.find((entity) => entity.id === "legal-cl-776965952")!;
+    expect(legal.identifiers.some((identifier) => publicLegalRutValue({ ...identifier, kind: legal.kind }) === "776965952")).toBe(true);
     const index = entityIndexAsset(plan, "infolobby")!;
     expect(gunzipSync(index.data).toString("utf8")).toContain('"predicate":"documented_lobby_contact"');
   });

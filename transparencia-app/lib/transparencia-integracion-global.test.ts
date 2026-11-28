@@ -36,9 +36,12 @@ describe("Auditoría e Integración Global de Datos Conectados", () => {
 
   it("verifica que las fichas parlamentarias incluyan InfoProbidad y no tengan bloques vacíos", () => {
     const politicoPage = readFileSync(resolve("app/politico/[id]/page.tsx"), "utf8");
-    expect(politicoPage).toContain("Declaración de Intereses y Patrimonio (DIP)");
-    expect(politicoPage).toContain("infoprobidadParaPolitico");
-    expect(politicoPage).toContain("InfoProbidad · Ley 20.880");
+    const probidadPanel = readFileSync(resolve("components/politico/AuthorityProbidad.tsx"), "utf8");
+    expect(politicoPage).toContain("<AuthorityProbidad");
+    expect(politicoPage).toContain("declaraciones={declaracionesParaPolitico(pol.nombre_completo)}");
+    expect(probidadPanel).toContain("Patrimonio e intereses declarados");
+    expect(probidadPanel).toContain("Declaración pública · Ley 20.880");
+    expect(probidadPanel).toContain("urlOficial");
     expect(politicoPage).not.toContain("Incoherencias Detectadas: Discurso vs. Voto");
   });
 

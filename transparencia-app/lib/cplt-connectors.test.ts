@@ -246,7 +246,7 @@ describe("conectores CPLT", () => {
       .rejects.toThrow("INVALID_INFOLOBBY_CSV_SCHEMA");
   });
 
-  it("proyecta una declaración conservando RUN y RUT jurídicos; omite domicilios y patentes personales", () => {
+  it("proyecta una declaración sin RUN personal, conserva RUT jurídicos y omite domicilios y patentes", () => {
     const projection = projectProbidadJson(JSON.stringify({
       Datos_del_Declarante: { RUN: "12.345.678-5", nombre: "Persona", Domicilio: "Calle privada" },
       Actividades_Profesionales_A_La_Fecha: [{ Nombre_Razon_Social: "Empresa SpA", RUT: "76.123.456-7" }],
@@ -257,7 +257,8 @@ describe("conectores CPLT", () => {
 
     expect(projection).not.toBeNull();
     if (!projection) throw new Error("Se esperaba una proyección pública");
-    expect(JSON.stringify(projection)).toContain("12.345.678-5");
+    expect(JSON.stringify(projection)).not.toContain("12.345.678-5");
+    expect(projection.Datos_del_Declarante).toEqual({ nombre: "Persona" });
     expect(JSON.stringify(projection)).not.toContain("Calle privada");
     expect(JSON.stringify(projection)).not.toContain("ABCD12");
     const activities = projection.Actividades_Profesionales_A_La_Fecha as Array<Record<string, unknown>>;
@@ -288,9 +289,46 @@ describe("conectores CPLT", () => {
       expect.objectContaining({ predicate: "declared_legal_interest", toId: "legal-cl-776965952" }),
     ]));
     expect(JSON.stringify(record)).toContain('"rut_juridico":"77.696.595-2"');
-    expect(JSON.stringify(record)).toContain("12.345.678-5");
-    expect((record.entities as Array<{ id: string; identifiers: Array<{ scheme: string; value: string }> }>).find((entity) => entity.id === "person-infoprobidad-persona_123")?.identifiers)
-      .toEqual(expect.arrayContaining([expect.objectContaining({ scheme: "CL-RUT", value: "12.345.678-5" })]));
+    expect(JSON.stringify(record)).not.toContain("12.345.678-5");
+    const identifiers = (record.entities as Array<{ id: string; identifiers: Array<{ scheme: string; value: string }> }>)
+      .find((entity) => entity.id === "person-infoprobidad-persona_123")?.identifiers;
+    expect(identifiers).toEqual([
+      { scheme: "infoprobidad-person-code", value: "http://datos.cplt.cl/datos/infoprobidad/persona_123", isPublic: true, sourceUrl: "http://datos.cplt.cl/datos/infoprobidad/declaracion_abc" },
+    ]);
+  });
+
+  it("emite el HMAC del RUN sólo en el canal interno y nunca sin secreto válido", async () => {
+    const binding = {
+      d: { value: "http://datos.cplt.cl/datos/infoprobidad/declaracion_abc" },
+      persona: { value: "http://datos.cplt.cl/datos/infoprobidad/persona_123" },
+      nombre: { value: "Persona Uno" },
+      fecha: { value: "2026-03-01T00:00:00" },
+      org: { value: "http://datos.cplt.cl/datos/infoprobidad/institucion_10" },
+      orgNombre: { value: "Servicio A" },
+      json: { value: JSON.stringify({ Datos_del_Declarante: { RUN: "12.345.678-5", Nombres: "Persona Uno" } }) },
+    };
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ results: { bindings: [binding] } }), { status: 200 })) as unknown as typeof fetch;
+    const options = { from: "2026-03-01", to: "2026-03-31", fetchImpl: fetchMock };
+    type InternalChannel = { internal: { secretConfigured: boolean; personalRutHmacs: Array<{ declarationId: string; personalRutHmac: string | null }> } };
+
+    const withoutSecret = await fetchInfoProbidadBundle(options) as unknown as InternalChannel;
+    expect(withoutSecret.internal.secretConfigured).toBe(false);
+    expect(withoutSecret.internal.personalRutHmacs).toEqual([]);
+
+    vi.stubEnv("FICHA_PROBIDAD_HMAC_SECRET", "secreto-de-prueba-con-32-caracteres");
+    try {
+      const withSecret = await fetchInfoProbidadBundle(options) as unknown as InternalChannel;
+      const hmacs = withSecret.internal.personalRutHmacs;
+      expect(withSecret.internal.secretConfigured).toBe(true);
+      expect(hmacs).toHaveLength(1);
+      expect(hmacs[0].personalRutHmac).toMatch(/^[a-f0-9]{64}$/);
+      expect(hmacs[0]).not.toHaveProperty("run");
+      const publicRecords = (await fetchInfoProbidadBundle(options)).records;
+      expect(JSON.stringify(publicRecords)).not.toContain("12.345.678-5");
+      expect(JSON.stringify(publicRecords)).not.toContain("personalRutHmac");
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("pagina InfoProbidad sin tope y conserva checksum de cada respuesta oficial", async () => {

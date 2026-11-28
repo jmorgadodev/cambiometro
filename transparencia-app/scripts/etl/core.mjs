@@ -6,6 +6,9 @@ const PERSONAL_KEYS = new Set([
   "domicilio", "direccion",
   "domicilio_particular", "direccion_particular", "cuenta_bancaria", "numero_cuenta",
   "firma", "placa_patente", "datos_parientes",
+  // Identificadores de persona natural: nunca salen en la proyección pública.
+  // El RUN se conserva sólo en el canal interno, hasheado con HMAC.
+  "rut", "run", "rut_persona",
 ]);
 
 export function stableStringify(value) {

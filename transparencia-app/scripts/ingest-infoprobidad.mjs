@@ -25,8 +25,20 @@ const result = await fetchInfoProbidadBundle({
 });
 if (result.records.length === 0) throw new Error("INFOPROBIDAD_EMPTY_RANGE");
 const serialized = JSON.stringify(result.records);
-if (/"(?:domicilio|direccion_particular|placa_patente)"\s*:/i.test(serialized)) {
+if (/"(?:domicilio|direccion_particular|placa_patente|run|rut_persona)"\s*:/i.test(serialized)) {
   throw new Error("INFOPROBIDAD_PERSONAL_IDENTIFIER_IN_PUBLIC_PROJECTION");
+}
+for (const record of result.records) {
+  for (const entity of record.entities ?? []) {
+    if (entity.kind === "person" && (entity.identifiers ?? []).some((identifier) => /rut|run/i.test(identifier.scheme ?? ""))) {
+      throw new Error("INFOPROBIDAD_PERSON_RUT_IN_PUBLIC_PROJECTION");
+    }
+  }
+}
+if (!result.internal?.secretConfigured) {
+  process.stderr.write("FICHA_PROBIDAD_HMAC_SECRET no configurado (<32 chars): no se emite HMAC del RUN; el canal interno queda vacío.\n");
+} else {
+  process.stderr.write(`HMAC interno del RUN disponible para ${result.internal.personalRutHmacs.length} declaración(es) (no se escriben en el lake público).\n`);
 }
 
 const generatedAt = new Date().toISOString();

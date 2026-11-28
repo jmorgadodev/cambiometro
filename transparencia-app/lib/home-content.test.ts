@@ -30,7 +30,8 @@ describe("portada editorial conectada a datos públicos", () => {
   });
 
   it("reutiliza el buscador real y conserva rutas públicas", () => {
-    expect(searchCard).toContain("<HomeInlineSearch />");
+    expect(searchCard).toContain("<HomeInlineSearch staffIndex={staffIndex} />");
+    expect(searchCard).toContain("loadParliamentaryStaffSearch()");
     expect(search).toContain("publicApiUrl(`/api/v1/search?q=${encodeURIComponent(normalizedQuery)}`)");
     expect(search).toContain("searchStaticRemunerations(normalizedQuery, controller.signal)");
     expect(search).toContain("Promise.allSettled([workerRequest, remunerationRequest])");

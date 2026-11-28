@@ -76,7 +76,7 @@ flowchart TD
 ### 1. Transparencia Activa CPLT (`data/lake-cplt/`)
 * **Propósito:** Ingesta de nóminas completas de personal del Estado (Planta, Contrata, Honorarios y Código del Trabajo).
 * **Volumen:** **1.203.287 funcionarios públicos**.
-* **Campos extraídos:** `rut` (identificador con formato normalizado), `nombre_completo` (nombre canónico), `cargo`, `estamento` (Directivo, Profesional, Técnico, Administrativo, Auxiliar, Alcalde), `grado_eus` (Escala Única de Sueldos 1-28), `remuneracion_bruta_mensual`, `remuneracion_liquida_mensual`, `horas_extras_mes_anterior` y `monto_horas_extras_clp`, `tipo_contrato` (Planta / Contrata / Honorarios / Código del Trabajo), `fecha_ingreso` y `formacion`.
+* **Campos extraídos:** `nombre_completo` (nombre canónico), `cargo`, `estamento` (Directivo, Profesional, Técnico, Administrativo, Auxiliar, Alcalde), `grado_eus` (Escala Única de Sueldos 1-28), `remuneracion_bruta_mensual`, `remuneracion_liquida_mensual`, `horas_extras_mes_anterior` y `monto_horas_extras_clp`, `tipo_contrato` (Planta / Contrata / Honorarios / Código del Trabajo), `fecha_ingreso` y `formacion`. El RUT de la nómina original se descarta en la extracción y sólo se conserva internamente como HMAC para deduplicación.
 * **Trazabilidad:** Enlace a la URL de origen de Transparencia Activa de cada organismo.
 
 ### 2. DIPRES Hacienda (`data/lake/projections/v1/presupuesto.json`)
@@ -106,8 +106,8 @@ flowchart TD
 ### 6. InfoProbidad (`data/lake/projections/v1/infoprobidad.json`)
 * **Propósito:** Declaraciones juradas de intereses y patrimonio (DIP) de altas autoridades bajo la Ley 20.880.
 * **Volumen:** **14.043 declaraciones patrimoniales**.
-* **Campos extraídos:** `declarante_nombre`, `declarante_rut`, `cargo`, `institucion`, `tipo_declaracion`, `fecha_declaracion`, `url_cplt`, `estado_vigencia`.
-* **Trazabilidad:** Sistema Nacional de Declaraciones CPLT / Contraloría General.
+* **Campos extraídos:** `declarante_nombre`, `cargo`, `institucion`, `tipo_declaracion`, `fecha_declaracion`, `url_cplt`, `estado_vigencia`. El RUN del declarante se elimina de la proyección pública y se conserva sólo como HMAC en el canal interno para deduplicación. El dataset local derivado `data/ficha-probidad.json` (`scripts/build-ficha-probidad.mjs`) guarda la última declaración de 2026 por persona con cargo `DIPUTADO/DA` o `SENADOR(A)`, sin RUN, domicilio, patente ni datos de familiares.
+* **Trazabilidad:** Sistema Nacional de Declaraciones CPLT / Contraloría General. La nómina parlamentaria no trae RUT: el cruce con las 205 fichas es por nombre completo normalizado con unicidad, sin fuzzy.
 
 ### 7. SINIM SUBDERE (`data/lake/projections/v1/sinim.json`)
 * **Propósito:** Finanzas municipales consolidadas para las 346 comunas del país.
@@ -142,7 +142,7 @@ flowchart TD
 
 * **Validación por contrato:** cada pipeline valida tipos, rangos y claves antes de publicar; los archivos rechazados se descartan sin contaminar el lake.
 * **Checksum y reproducibilidad:** las particiones generadas en `data/lake/` son reproducibles y verificables; el snapshot actual se conserva en `data/etl/latest.json` y el inventario de índices oficiales en `data/etl/source-inventory.json`.
-* **Trazabilidad a nivel de fila:** todo registro mantiene el enlace a su URL de origen oficial; no se publican RUT personales, domicilios, cuentas, firmas, patentes personales ni relaciones inferidas sólo por nombre.
+* **Trazabilidad a nivel de fila:** todo registro mantiene el enlace a su URL de origen oficial; no se publican RUT personales, domicilios, cuentas, firmas, patentes personales ni relaciones inferidas sólo por nombre. El RUT/RUN personal sólo existe internamente como HMAC (`FICHA_PROBIDAD_HMAC_SECRET`, >= 32 caracteres); sin secreto no se emite. `publicLegalRutValue()` descarta `CL-RUT` en entidades `person`.
 * **Conciliación:** `npm run data:communes:check` valida el catálogo municipal contra el CUT oficial de SUBDERE; las aserciones de coherencia (suma de partes, cobertura, ausencia de duplicados) se ejecutan como parte de la suite de tests.
 * **Jerarquía de confianza:** los movimientos de autoridades distinguen explícitamente fuentes T1 (oficiales), T2 (semi-oficiales) y T3 (prensa) y no elevan de estado sin corroboración.
 

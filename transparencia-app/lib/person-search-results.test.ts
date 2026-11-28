@@ -38,3 +38,19 @@ describe("búsqueda agrupada de personas", () => {
     expect(personSearchPage(groups, 2).items).toHaveLength(15);
   });
 });
+
+
+describe("relaciones de asesores en la búsqueda completa", () => {
+  it("mantiene destinos distintos por parlamentario y componente aunque coincida el nombre", () => {
+    const name="Asesora publicada";
+    const groups=groupPersonSearchEvidence([
+      evidence({id:"pago",name}),
+      evidence({id:"apoyo-a",name,kind:"asesor",relationshipKey:"dip-1:personal",url:"/politico/uno/#seccion-asesores"}),
+      evidence({id:"apoyo-b",name,kind:"asesor",relationshipKey:"dip-2:personal",url:"/politico/dos/#seccion-asesores"}),
+      evidence({id:"externa",name,kind:"asesor",relationshipKey:"dip-1:asesorias",url:"/politico/uno/#asesorias-externas"}),
+    ]);
+    expect(groups).toHaveLength(4);
+    expect(groups.slice(0,3).every(group=>group.kind==="asesor")).toBe(true);
+    expect(new Set(groups.slice(0,3).map(group=>group.url)).size).toBe(3);
+  });
+});

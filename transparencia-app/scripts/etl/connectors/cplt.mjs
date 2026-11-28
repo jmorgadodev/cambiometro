@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { sanitizeForPublication, stableStringify } from "../core.mjs";
+import { protectPersonalIdentifiers, sanitizeForPublication, stableStringify } from "../core.mjs";
 
 const PROBIDAD_GRAPH = "<http://datos.cplt.cl/datos/infoprobidad/>";
 const LOBBY_GRAPH = "<http://datos.infolobby.cl/infolobby>";
@@ -183,11 +183,13 @@ export async function fetchInfoProbidadBundle({ from, to, fetchImpl = fetch, pag
       onProgress?.({ phase: "pages", year: period.year, month: period.month, offset, rows: rows.length });
       if (document.rows.length < pageSize) break;
     }
-    const records = projectInfoProbidadRows(rows);
+    const projected = projectInfoProbidadRowsWithInternal(rows);
+    const records = projected.records;
     const fingerprint = `${stableStringify({ period: `${period.year}-${String(period.month).padStart(2, "0")}`, pages })}\n`;
     return {
       period,
       records,
+      internal: projected.internal,
       original: {
         year: period.year,
         month: period.month,
@@ -200,7 +202,16 @@ export async function fetchInfoProbidadBundle({ from, to, fetchImpl = fetch, pag
   });
   const records = results.flatMap((result) => result.records).sort((a, b) => String(a.id).localeCompare(String(b.id)));
   if (new Set(records.map((record) => record.id)).size !== records.length) throw new Error("INFOPROBIDAD_DUPLICATE_DECLARATION");
-  return { sourceId: "infoprobidad", records, originals: results.map((result) => result.original) };
+  return {
+    sourceId: "infoprobidad",
+    records,
+    originals: results.map((result) => result.original),
+    // Canal interno: nunca se copia a las particiones públicas ni al API.
+    internal: {
+      secretConfigured: results.some((result) => result.internal.secretConfigured),
+      personalRutHmacs: results.flatMap((result) => result.internal.personalRutHmacs),
+    },
+  };
 }
 
 export async function fetchInfoProbidad(options) {
@@ -239,7 +250,34 @@ function declarationLegalEntities(value, sourceUrl, path = [], found = new Map()
   return found;
 }
 
-export function projectInfoProbidadRows(rows) {
+function declarantRunFromRawJson(rawJson) {
+  if (!rawJson) return null;
+  try {
+    const raw = JSON.parse(rawJson)?.Datos_del_Declarante?.RUN;
+    const compact = String(raw ?? "").replace(/[^0-9kK]/g, "").toUpperCase();
+    return /^\d{7,8}[0-9K]$/.test(compact) ? compact : null;
+  } catch {
+    return null;
+  }
+}
+
+function hmacSecret() {
+  const secret = process.env.FICHA_PROBIDAD_HMAC_SECRET;
+  return typeof secret === "string" && secret.length >= 32 ? secret : null;
+}
+
+/** Canal interno: HMAC del RUN para deduplicación. Nunca se serializa en la proyección pública. */
+function projectInfoProbidadRowsWithInternal(rows) {
+  const personalRutHmacs = [];
+  const records = projectInfoProbidadRows(rows, (entry) => personalRutHmacs.push(entry));
+  return {
+    records,
+    internal: { secretConfigured: hmacSecret() !== null, personalRutHmacs },
+  };
+}
+
+/** `internalSink` recibe sólo el HMAC interno; la proyección pública jamás contiene el RUN. */
+export function projectInfoProbidadRows(rows, internalSink = null) {
   const grouped = new Map();
   for (const row of rows) {
     const id = String(row.d ?? "").trim();
@@ -262,18 +300,21 @@ export function projectInfoProbidadRows(rows) {
     const personId = `person-infoprobidad-${personCode}`;
     const sourceUrl = group.id;
     const declaration = projectProbidadJson(group.json);
-    const compactDeclarantRut = String(declaration?.Datos_del_Declarante?.RUN ?? "").replace(/[^0-9kK]/g, "");
-    const hasDeclarantRut = /^\d{7,8}[0-9K]$/i.test(compactDeclarantRut);
-    const declarantRut = hasDeclarantRut
-      ? `${compactDeclarantRut.slice(0, -1).replace(/\B(?=(\d{3})+(?!\d))/g, ".")}-${compactDeclarantRut.slice(-1).toUpperCase()}`
-      : null;
+    // El RUN del declarante se lee del JSON original (la proyección pública ya lo
+    // eliminó) y se envía ÚNICAMENTE al canal interno como HMAC. Sin secreto
+    // válido (FICHA_PROBIDAD_HMAC_SECRET, >= 32 caracteres) no se emite HMAC.
+    const declarantRun = declarantRunFromRawJson(group.json);
+    const secret = hmacSecret();
+    if (declarantRun && secret) {
+      const { internal } = protectPersonalIdentifiers({ run: declarantRun }, secret);
+      internalSink?.({ declarationId: group.id, ...internal });
+    }
     const person = {
       id: personId,
       kind: "person",
       name: [...group.names].sort((a, b) => a.localeCompare(b, "es-CL"))[0],
       identifiers: [
         { scheme: "infoprobidad-person-code", value: group.personUri, isPublic: true, sourceUrl },
-        ...(declarantRut ? [{ scheme: "CL-RUT", value: declarantRut, isPublic: true, sourceUrl }] : []),
       ],
       attributes: { country: "CL" },
     };

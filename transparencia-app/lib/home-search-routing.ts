@@ -1,4 +1,5 @@
 export type HomeSearchResultType =
+  | "asesor"
   | "politico"
   | "persona"
   | "municipalidad"
@@ -10,6 +11,7 @@ export type HomeSearchResultType =
 
 export interface HomeSearchRoutingResult {
   type: HomeSearchResultType;
+  id?: string;
   nombre?: string;
   url?: string;
 }
@@ -46,7 +48,7 @@ export function interleaveDistinctSearchResults<T extends HomeSearchRoutingResul
   for (let index = 0; index < Math.max(first.length, second.length) && unique.size < limit; index++) {
     for (const result of [first[index], second[index]]) {
       if (!result || unique.size >= limit) continue;
-      const key = resolveSearchResultUrl(result);
+      const key = result.type === "asesor" ? `${result.id}:${resolveSearchResultUrl(result)}` : resolveSearchResultUrl(result);
       if (!unique.has(key)) unique.set(key, result);
     }
   }
