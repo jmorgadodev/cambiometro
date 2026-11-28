@@ -18,7 +18,13 @@ export function loadParliamentaryStaffSearch(): StaffSearchIndex {
   for(const partition of bootstrap?.partitions ?? []) {
     if(!["personal","asesorias"].includes(partition.component ?? "")) continue;
     if(!/^\/data\/parliamentary-explorer\/[a-zA-Z0-9._-]+\.json$/.test(partition.path)) throw new Error("STAFF_SEARCH_INVALID_PARTITION_PATH");
-    const bytes=fs.readFileSync(path.join(process.cwd(),"public",partition.path.slice(1)));
+    let bytes: Buffer;
+    try {
+      bytes=fs.readFileSync(path.join(process.cwd(),"public",partition.path.slice(1)));
+    } catch (error) {
+      // La asociación depende de esta partición: rechazar la publicación, sin inventar un índice parcial.
+      throw new Error("STAFF_SEARCH_PARTITION_UNAVAILABLE", { cause: error });
+    }
     if(bytes.length!==partition.bytes || createHash("sha256").update(bytes).digest("hex")!==partition.sha256) throw new Error("STAFF_SEARCH_PARTITION_INTEGRITY_FAILED");
     const data=JSON.parse(bytes.toString("utf8")) as PartitionData;
     if(data.schemaVersion!==1 || data.releaseId!==bootstrap?.releaseId) throw new Error("STAFF_SEARCH_RELEASE_MISMATCH");
