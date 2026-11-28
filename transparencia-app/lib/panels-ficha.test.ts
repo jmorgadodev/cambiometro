@@ -45,17 +45,16 @@ describe("paneles de patrimonio, viajes y asesorías de la ficha", () => {
 
   it("separa patrimonio e intereses, sin patrimonio neto ni datos de familiares", () => {
     expect(declaracionesParaPolitico("Fabiola Campillai Rojas").length).toBeGreaterThan(1);
-    expect(probidad).toContain("Patrimonio declarado");
-    expect(probidad).toContain("Intereses declarados");
+    expect(probidad).toContain("Patrimonio e intereses declarados");
+    expect(probidad).toContain("Actividades e intereses");
     expect(probidad).toContain("Fecha de la declaración");
-    expect(probidad).toContain("Inmuebles declarados");
-    expect(probidad).toContain("Avalúos fiscales de inmuebles");
-    expect(probidad).toContain("Suma de avalúos identificados");
-    expect(probidad).toContain("Vehículos declarados");
-    expect(probidad).toContain("Participaciones en sociedades");
-    expect(probidad).toContain("Pasivos globales declarados");
-    expect(probidad).toContain("Obligaciones por tipo");
-    expect(probidad).toContain("Actividades declaradas, por titular");
+    expect(probidad).toContain("Inmuebles en Chile");
+    expect(probidad).toContain("Avalúos fiscales identificados");
+    expect(probidad).toContain("Vehículos");
+    expect(probidad).toContain("Bienes declarados");
+    expect(probidad).toContain("Pasivo global declarado");
+    expect(probidad).toContain("Desglose por tipo de deuda");
+    expect(probidad).toContain("Actividades por titular");
     expect(probidad).toContain("Declarante");
     expect(probidad).toContain("Cónyuge");
     expect(probidad).toContain("Comparar declaraciones");
@@ -81,9 +80,9 @@ describe("paneles de patrimonio, viajes y asesorías de la ficha", () => {
     ]) {
       expect(probidadComp).toContain(estado);
     }
-    expect(probidadComp).toContain("se excluyen valores");
-    expect(probidadComp).toContain("No se calcula patrimonio neto");
-    expect(probidadComp).toContain('tipoMonto === "avaluo_fiscal"');
+    expect(probidadComp).toContain("categoriasSinInformacion");
+    expect(probidadComp).toContain("Ver cómo se calculó");
+    expect(probidadComp).toContain("metricasLectura");
     for (const tipo of ["valor_declarado", "valor_mercado", "monto_adeudado"]) {
       expect(probidadComp).not.toContain(`tipoMonto === "${tipo}"`);
     }
@@ -115,16 +114,15 @@ describe("paneles de patrimonio, viajes y asesorías de la ficha", () => {
     expect(asesoriasParaPolitico("Sergio Bobadilla Muñoz").length).toBeGreaterThan(0);
     expect(asesorias).toContain("Asesorías externas declaradas");
     expect(asesorias).toContain("Profesionales y entidades identificadas");
-    expect(asesorias).toContain("Períodos de prestación registrados");
-    expect(asesorias).toContain("Informes disponibles");
-    expect(asesorias).toContain("Informes reservados");
+    expect(asesorias).toContain("Proveedores únicos");
+    expect(asesorias).toContain("Pagos mensuales publicados");
     expect(asesorias).toContain("Documento no disponible en el registro consultado");
     expect(asesorias).toContain("Todos los meses");
     expect(asesorias).toContain("Todos los tipos de proveedor");
     expect(asesorias).toContain("Actividades por período");
     expect(asesorias).not.toContain("Fuentes y alcance");
     expect(asesoriasComp).not.toContain('href="/fuentes/');
-    expect(asesoriasComp).toMatch(/no una\s+asesoría nueva/);
+    expect(asesoriasComp).toMatch(/no una\s+asesoría\s+nueva/);
   });
 
   it("usa selectores CSS puros con prefijo local y sin mayúsculas artificiales", () => {

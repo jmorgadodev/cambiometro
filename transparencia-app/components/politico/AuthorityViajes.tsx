@@ -13,6 +13,7 @@ import {
   type ViajeRecord,
 } from "@/lib/ficha-viajes";
 import { formatCLP } from "@/lib/format";
+import { lecturaViajes } from "@/lib/lectura-viajes";
 import styles from "./AuthorityViajes.module.css";
 
 interface Props {
@@ -29,20 +30,20 @@ const GRUPOS: { clave: GrupoVisualViaje; etiqueta: string }[] = [
 ];
 
 const NATURALEZAS: Record<NaturalezaMonto, string> = {
-  viatico: "Viático",
-  costo_total: "Costo total de la misión",
+  viatico: "Viáticos informados",
+  costo_total: "Costo total informado",
   pasaje: "Valor del pasaje",
-  alojamiento: "Alojamiento",
+  alojamiento: "Alojamiento informado",
   otro: "Otro monto informado",
-  no_informado: "Naturaleza no informada",
+  no_informado: "Monto informado",
 };
 
-const ESTADOS_MONTO: Record<EstadoMontoViaje, string> = {
-  informado: "Monto informado",
-  informado_cero: "Monto informado en cero",
-  no_publicado: "No publicado por la fuente",
-  no_disponible: "No disponible en la fuente",
-  reservado: "Reservado",
+const ESTADOS_SIN_MONTO: Record<EstadoMontoViaje, string> = {
+  informado_cero: "monto informado en cero",
+  no_publicado: "no publicado por la fuente",
+  no_disponible: "no disponible en la fuente",
+  reservado: "reservado",
+  informado: "no informado por la fuente",
 };
 
 const FUENTES: Record<string, string> = {
@@ -51,6 +52,11 @@ const FUENTES: Record<string, string> = {
   senado_viaticos: "Viáticos del Senado",
   camara_viajes: "Viajes de la Cámara de Diputados",
 };
+
+const MESES = [
+  "enero", "febrero", "marzo", "abril", "mayo", "junio",
+  "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre",
+];
 
 /** Las exportaciones oficiales llegan en mayúsculas: se presentan en texto normal. */
 function normalizarTexto(valor: string): string {
@@ -82,33 +88,75 @@ export function filtrarViajes(
     && (financiador === "todos" || (viaje.financiador ?? "no_informado") === financiador));
 }
 
+function fechaParseada(iso: string | null): { dia: number; mes: number; anio: number } | null {
+  if (!iso) return null;
+  const coincidencia = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
+  if (!coincidencia) return null;
+  const anio = Number(coincidencia[1]);
+  const mes = Number(coincidencia[2]);
+  const dia = Number(coincidencia[3]);
+  if (mes < 1 || mes > 12 || dia < 1 || dia > 31) return null;
+  return { dia, mes, anio };
+}
+
+/** Fecha en texto chileno; el rango se condensa cuando comparte mes y año. */
+function fechaChilena(viaje: ViajeRecord): string {
+  const salida = fechaParseada(viaje.fechaSalida);
+  const regreso = fechaParseada(viaje.fechaRegreso);
+  const fecha = salida ?? fechaParseada(viaje.fecha);
+  if (!fecha) return viaje.fecha || "Fecha no informada por la fuente";
+
+  let base: string;
+  if (salida && regreso) {
+    base = salida.anio === regreso.anio && salida.mes === regreso.mes
+      ? `${salida.dia} al ${regreso.dia} de ${MESES[salida.mes - 1]} de ${salida.anio}`
+      : `${salida.dia} de ${MESES[salida.mes - 1]} de ${salida.anio} al ${regreso.dia} de ${MESES[regreso.mes - 1]} de ${regreso.anio}`;
+  } else {
+    base = `${fecha.dia} de ${MESES[fecha.mes - 1]} de ${fecha.anio}`;
+  }
+  if (typeof viaje.duracionDias === "number" && Number.isFinite(viaje.duracionDias) && viaje.duracionDias > 0) {
+    base += ` · ${viaje.duracionDias} ${viaje.duracionDias === 1 ? "día" : "días"} calendario`;
+  }
+  return base;
+}
+
+function destinoDe(viaje: ViajeRecord): string {
+  return textoONoInformado(viaje.destinoNormalizado ?? viaje.destinoOriginal ?? viaje.destino);
+}
+
+function motivoDe(viaje: ViajeRecord): string | null {
+  const motivo = viaje.motivoExplicado ?? viaje.motivoOriginal;
+  return typeof motivo === "string" && motivo.trim() ? normalizarTexto(motivo) : null;
+}
+
+function financiamientoTexto(viaje: ViajeRecord): string {
+  if (viaje.financiador && viaje.financiadorTipo !== "no_informado") {
+    const tipo = viaje.financiadorTipo === "fiscal" ? "recursos fiscales" : "financiamiento externo";
+    return `${normalizarTexto(viaje.financiador)} · ${tipo}`;
+  }
+  return "No informado por la fuente";
+}
+
+function montoTexto(viaje: ViajeRecord): string {
+  if (typeof viaje.montoClp === "number" && Number.isFinite(viaje.montoClp)) {
+    return `${formatCLP(viaje.montoClp)} — ${NATURALEZAS[viaje.naturalezaMonto] ?? "Monto informado"}`;
+  }
+  const estado = ESTADOS_SIN_MONTO[viaje.montoEstado] ?? "no informado por la fuente";
+  if (viaje.naturalezaMonto === "pasaje") {
+    return `Valor del pasaje · ${estado.charAt(0).toUpperCase()}${estado.slice(1)}`;
+  }
+  return `Monto ${estado}`;
+}
+
 function porAnio(registros: ViajeRecord[]): [string, ViajeRecord[]][] {
   const grupos = new Map<string, ViajeRecord[]>();
   for (const viaje of [...registros].sort((a, b) =>
-    String(b.fechaSalida ?? b.fecha).localeCompare(String(a.fechaSalida ?? a.fecha)))) {
+    String(b.fechaSalida ?? b.fecha).localeCompare(String(a.fechaSalida ?? a.fecha)) || a.id.localeCompare(b.id))) {
     const lista = grupos.get(anioDe(viaje));
     if (lista) lista.push(viaje);
     else grupos.set(anioDe(viaje), [viaje]);
   }
   return [...grupos.entries()];
-}
-
-function fechaResumen(viaje: ViajeRecord): string {
-  const partes: string[] = [];
-  if (viaje.fechaSalida) partes.push(`Salida ${viaje.fechaSalida}`);
-  else partes.push(viaje.fecha || "Sin fecha informada");
-  if (viaje.fechaRegreso) partes.push(`Regreso ${viaje.fechaRegreso}`);
-  if (typeof viaje.duracionDias === "number" && Number.isFinite(viaje.duracionDias)) {
-    partes.push(`${viaje.duracionDias} ${viaje.duracionDias === 1 ? "día" : "días"}`);
-  }
-  return partes.join(" · ");
-}
-
-function financiamientoTexto(viaje: ViajeRecord): string {
-  const tipo = viaje.financiadorTipo === "fiscal" ? "recursos fiscales"
-    : viaje.financiadorTipo === "externo" ? "financiamiento externo"
-      : "financiamiento no informado";
-  return `${textoONoInformado(viaje.financiador)} · ${tipo}`;
 }
 
 export default function AuthorityViajes({ nombreCompleto }: Props) {
@@ -125,11 +173,8 @@ export default function AuthorityViajes({ nombreCompleto }: Props) {
     () => [...new Set(registros.map(anioDe))].sort((a, b) => b.localeCompare(a)),
     [registros],
   );
-  const grupos = useMemo(
-    () => GRUPOS.map((grupo) => ({
-      ...grupo,
-      cantidad: registros.filter((viaje) => viaje.grupoVisual === grupo.clave).length,
-    })),
+  const tipos = useMemo(
+    () => GRUPOS.filter(({ clave }) => registros.some((viaje) => viaje.grupoVisual === clave)),
     [registros],
   );
   const financiadores = useMemo(
@@ -144,11 +189,62 @@ export default function AuthorityViajes({ nombreCompleto }: Props) {
   );
 
   const resumen = useMemo(() => resumenViajes(filtrados), [filtrados]);
-  const agrupados = useMemo(() => GRUPOS.map(({ clave, etiqueta }) => ({
-    clave,
-    etiqueta,
-    anios: porAnio(filtrados.filter((viaje) => viaje.grupoVisual === clave)),
-  })).filter((seccion) => seccion.anios.length > 0), [filtrados]);
+  const lectura = useMemo(() => lecturaViajes(filtrados, resumen), [filtrados, resumen]);
+
+  const secciones = useMemo(() => [
+    {
+      clave: "misiones",
+      etiqueta: "Misiones internacionales",
+      registros: filtrados.filter((viaje) => viaje.grupoVisual === "mision_internacional"),
+    },
+    {
+      clave: "nacionales",
+      etiqueta: "Viajes y pasajes nacionales",
+      registros: filtrados.filter((viaje) => viaje.grupoVisual !== "mision_internacional"),
+    },
+  ].map((seccion) => ({ ...seccion, anios: porAnio(seccion.registros) }))
+    .filter((seccion) => seccion.anios.length > 0), [filtrados]);
+
+  const indicadores = useMemo(() => {
+    const items: { etiqueta: string; valor: string; contexto: string }[] = [];
+    if (resumen.misionesInternacionales > 0) {
+      items.push({
+        etiqueta: "Misiones internacionales",
+        valor: String(resumen.misionesInternacionales),
+        contexto: "Hechos registrados como misión internacional.",
+      });
+    }
+    if (resumen.viajesNacionales > 0) {
+      items.push({
+        etiqueta: "Viajes nacionales",
+        valor: String(resumen.viajesNacionales),
+        contexto: "Desplazamientos dentro de Chile.",
+      });
+    }
+    if (resumen.pasajesInformados > 0) {
+      items.push({
+        etiqueta: "Pasajes nacionales",
+        valor: String(resumen.pasajesInformados),
+        contexto: "Pasajes registrados; la fuente no informa su valor.",
+      });
+    }
+    const total = resumen.montosPorNaturaleza?.viatico?.total;
+    if (typeof total === "number" && Number.isFinite(total) && total > 0) {
+      const conViatico = filtrados.filter((viaje) => viaje.naturalezaMonto === "viatico"
+        && typeof viaje.montoClp === "number" && Number.isFinite(viaje.montoClp));
+      const misiones = new Set(conViatico
+        .filter((viaje) => viaje.grupoVisual === "mision_internacional").map((viaje) => viaje.id)).size;
+      const base = misiones > 0
+        ? `${misiones} ${misiones === 1 ? "misión" : "misiones"}`
+        : `${conViatico.length} ${conViatico.length === 1 ? "registro" : "registros"}`;
+      items.push({
+        etiqueta: "Total de viáticos informados",
+        valor: formatCLP(total),
+        contexto: `Suma de viáticos informados para ${base}. No incluye el costo de los pasajes.`,
+      });
+    }
+    return items;
+  }, [filtrados, resumen]);
 
   const fuenteReferencia = useMemo(() => {
     const preferida = camara === "camara" ? "camara_viajes"
@@ -159,13 +255,6 @@ export default function AuthorityViajes({ nombreCompleto }: Props) {
     return fuentesViajes.find((fuente) => fuente.fuente === preferida) ?? null;
   }, [camara, registros]);
 
-  const limitacion = useMemo(() => {
-    const aplicaCamara = camara === "camara" || (camara === null && registros.length === 0);
-    if (!aplicaCamara) return null;
-    const fuente = fuentesViajes.find((item) => item.fuente === "camara_viajes" && item.estado !== "publicado");
-    return fuente ? "Cobertura parcial: los viajes declarados ante la Cámara de Diputados no están disponibles en este corte." : null;
-  }, [camara, registros.length]);
-
   return (
     <section id="viajes-misiones" className={styles.panel} aria-labelledby="viajes-title">
       <div className={styles.head}>
@@ -173,18 +262,7 @@ export default function AuthorityViajes({ nombreCompleto }: Props) {
           <span className={styles.eyebrow}>Registro público de viajes y misiones</span>
           <h3 id="viajes-title" className={styles.title}>Viajes y misiones declaradas</h3>
         </div>
-        <span className={styles.count}>
-          {resumen.count} {resumen.count === 1 ? "registro único publicado" : "registros únicos publicados"}
-        </span>
       </div>
-
-      {limitacion && <p role="status" className={styles.warning}>{limitacion}</p>}
-
-      <p className={styles.notice}>
-        Un viático no equivale al costo total de una misión y el monto informado de una misión no es el valor del pasaje aéreo.
-        Los grupos se presentan por separado: no se suman montos de naturaleza distinta ni se agrega un monto global.
-        La ausencia de monto no se cuenta como cero.
-      </p>
 
       <div className={styles.filters}>
         <label htmlFor={selectorAnio} className={styles.field}>
@@ -198,8 +276,8 @@ export default function AuthorityViajes({ nombreCompleto }: Props) {
           <span className={styles.fieldLabel}>Tipo de desplazamiento</span>
           <select id={selectorTipo} className={styles.select} value={grupo} onChange={(evento) => setGrupo(evento.target.value)}>
             <option value="todos">Todos los tipos</option>
-            {grupos.map(({ clave, etiqueta, cantidad }) => (
-              <option key={clave} value={clave} disabled={cantidad === 0}>{etiqueta}</option>
+            {tipos.map(({ clave, etiqueta }) => (
+              <option key={clave} value={clave}>{etiqueta}</option>
             ))}
           </select>
         </label>
@@ -216,107 +294,90 @@ export default function AuthorityViajes({ nombreCompleto }: Props) {
         </label>
       </div>
 
-      <ul className={styles.indicators} aria-label="Indicadores no comparables entre sí">
-        <li className={styles.indicator}>
-          <span className={styles.indicatorLabel}>Misiones internacionales</span>
-          <strong className={styles.indicatorValue}>{resumen.misionesInternacionales}</strong>
-          <span className={styles.indicatorDetail}>Hechos registrados como misión.</span>
-        </li>
-        <li className={styles.indicator}>
-          <span className={styles.indicatorLabel}>Viajes nacionales</span>
-          <strong className={styles.indicatorValue}>{resumen.viajesNacionales}</strong>
-          <span className={styles.indicatorDetail}>Desplazamientos dentro del país.</span>
-        </li>
-        <li className={styles.indicator}>
-          <span className={styles.indicatorLabel}>Viáticos informados</span>
-          <strong className={styles.indicatorValue}>{resumen.viaticosInformados}</strong>
-          <span className={styles.indicatorDetail}>Montos de viático declarados, no costos totales.</span>
-        </li>
-        <li className={styles.indicator}>
-          <span className={styles.indicatorLabel}>Pasajes informados</span>
-          <strong className={styles.indicatorValue}>{resumen.pasajesInformados}</strong>
-          <span className={styles.indicatorDetail}>Pasajes registrados; la fuente no publica su valor.</span>
-        </li>
-        <li className={styles.indicator}>
-          <span className={styles.indicatorLabel}>Registros sin monto</span>
-          <strong className={styles.indicatorValue}>{resumen.registrosSinMontos}</strong>
-          <span className={styles.indicatorDetail}>La ausencia no se convierte en cero.</span>
-        </li>
-      </ul>
-      <p className={styles.fine}>Estos indicadores cuentan hechos distintos: no son comparables entre sí ni se agregan en una sola cifra.</p>
+      {indicadores.length > 0 && (
+        <ul className={styles.indicators} aria-label="Indicadores del corte seleccionado">
+          {indicadores.map((indicador) => (
+            <li key={indicador.etiqueta} className={styles.indicator}>
+              <span className={styles.indicatorLabel}>{indicador.etiqueta}</span>
+              <strong className={styles.indicatorValue}>{indicador.valor}</strong>
+              <span className={styles.indicatorDetail}>{indicador.contexto}</span>
+            </li>
+          ))}
+        </ul>
+      )}
 
-      {agrupados.length === 0 ? (
-        <p className={styles.muted}>
-          Sin registros para los filtros seleccionados. Esto no implica que no existan viajes: consulta la fuente oficial antes
-          de concluirlo.
-        </p>
+      {secciones.length === 0 ? (
+        <p className={styles.muted}>No hay registros para los filtros seleccionados.</p>
       ) : (
         <div className={styles.groups}>
-          {agrupados.map((seccion) => (
-            <section key={seccion.clave} className={styles.group} aria-labelledby={`viajes-${seccion.clave}`}>
-              <h4 id={`viajes-${seccion.clave}`} className={styles.groupTitle}>{seccion.etiqueta}</h4>
+          {secciones.map((seccion) => (
+            <section key={seccion.clave} className={styles.group} aria-labelledby={`seccion-viajes-${seccion.clave}`}>
+              <h4 id={`seccion-viajes-${seccion.clave}`} className={styles.groupTitle}>{seccion.etiqueta}</h4>
               {seccion.anios.map(([claveAnio, viajes]) => (
                 <section key={`${seccion.clave}-${claveAnio}`} className={styles.year} aria-label={`${seccion.etiqueta} de ${claveAnio}`}>
                   <h5 className={styles.yearTitle}>{claveAnio}</h5>
                   <ul className={styles.records}>
-                    {viajes.map((viaje) => (
-                      <li key={viaje.id} className={styles.record}>
-                        <p className={styles.destination}>
-                          {textoONoInformado(viaje.destinoNormalizado ?? viaje.destinoOriginal ?? viaje.destino)}
-                        </p>
-                        <p className={styles.meta}>{fechaResumen(viaje)}</p>
-                        <p className={styles.line}>Motivo: {textoONoInformado(viaje.motivoExplicado ?? viaje.motivoOriginal)}</p>
-                        <p className={styles.line}>Financiamiento: {financiamientoTexto(viaje)}</p>
-                        <p className={styles.line}>
-                          Monto: {typeof viaje.montoClp === "number" && Number.isFinite(viaje.montoClp)
-                            ? formatCLP(viaje.montoClp)
-                            : ESTADOS_MONTO[viaje.montoEstado] ?? "No informado por la fuente"}
-                          {" · "}{NATURALEZAS[viaje.naturalezaMonto] ?? "Naturaleza no informada"}
-                          {" · "}{ESTADOS_MONTO[viaje.montoEstado] ?? "Estado no informado"}
-                        </p>
-                        {(viaje.motivoOriginal || viaje.destinoOriginal) && (
-                          <details className={styles.details}>
-                            <summary>Ver texto original de la fuente</summary>
-                            {viaje.destinoOriginal && <p className={styles.line}>Destino original: {normalizarTexto(viaje.destinoOriginal)}</p>}
-                            {viaje.motivoOriginal && <p className={styles.line}>Motivo original: {normalizarTexto(viaje.motivoOriginal)}</p>}
-                          </details>
-                        )}
-                        <div className={styles.provenance}>
-                          <details className={styles.details}>
-                            <summary>Procedencias y duplicados (el registro se cuenta una sola vez)</summary>
-                            <ul className={styles.provenanceList}>
-                              {viaje.fuentes.map((procedencia) => (
-                                <li key={`${procedencia.fuente}-${procedencia.idFuente}`}>
-                                  {procedencia.url ? (
-                                    <a href={procedencia.url} target="_blank" rel="noopener noreferrer" className={styles.source}>
-                                      {FUENTES[procedencia.fuente] ?? normalizarTexto(procedencia.fuente)} · {procedencia.idFuente} ↗
-                                    </a>
-                                  ) : (
-                                    <span className={styles.fine}>
-                                      {FUENTES[procedencia.fuente] ?? normalizarTexto(procedencia.fuente)} · {SIN_ENLACE_DIRECTO}
-                                    </span>
-                                  )}
-                                  {procedencia.duplicadoDe ? ` · duplicado de ${procedencia.duplicadoDe}` : ""}
-                                </li>
-                              ))}
-                            </ul>
-                            {viaje.duplicadoDe.length > 0 && (
-                              <p className={styles.fine}>
-                                {viaje.duplicadoDe.length} {viaje.duplicadoDe.length === 1 ? "registro absorbido" : "registros absorbidos"}:
-                                {" "}{viaje.duplicadoDe.join(", ")}. No se cuentan como viajes adicionales.
-                              </p>
+                    {viajes.map((viaje) => {
+                      const motivo = motivoDe(viaje);
+                      return (
+                        <li key={viaje.id} className={styles.record}>
+                          <div className={styles.recordHead}>
+                            <h6 className={styles.destination}>{destinoDe(viaje)}</h6>
+                            <span className={styles.kind}>
+                              {GRUPOS.find(({ clave }) => clave === viaje.grupoVisual)?.etiqueta ?? "Desplazamiento"}
+                            </span>
+                          </div>
+                          <p className={styles.meta}>{fechaChilena(viaje)}</p>
+                          {motivo && <p className={styles.motivo}>{motivo}</p>}
+                          <p className={styles.line}>Monto: {montoTexto(viaje)}</p>
+                          <p className={styles.line}>Financiamiento: {financiamientoTexto(viaje)}</p>
+                          <div className={styles.recordFoot}>
+                            {viaje.url ? (
+                              <a href={viaje.url} target="_blank" rel="noopener noreferrer" className={styles.source}>
+                                Ver registro oficial ↗
+                              </a>
+                            ) : (
+                              <span className={styles.fine}>{SIN_ENLACE_DIRECTO}</span>
                             )}
-                          </details>
-                          {viaje.url ? (
-                            <a href={viaje.url} target="_blank" rel="noopener noreferrer" className={styles.source}>
-                              Ver registro oficial ↗
-                            </a>
-                          ) : (
-                            <span className={styles.fine}>{SIN_ENLACE_DIRECTO}</span>
-                          )}
-                        </div>
-                      </li>
-                    ))}
+                            <details className={styles.details}>
+                              <summary>Ver texto original y procedencias</summary>
+                              {viaje.motivoOriginal && (
+                                <p className={styles.original}>Motivo original: {viaje.motivoOriginal}</p>
+                              )}
+                              {viaje.destinoOriginal && (
+                                <p className={styles.original}>Destino original: {viaje.destinoOriginal}</p>
+                              )}
+                              {viaje.fuentes.length > 0 && (
+                                <>
+                                  <p className={styles.fine}>Procedencias:</p>
+                                  <ul className={styles.provenanceList}>
+                                  {viaje.fuentes.map((procedencia) => (
+                                    <li key={`${procedencia.fuente}-${procedencia.idFuente}`}>
+                                      {procedencia.url ? (
+                                        <a href={procedencia.url} target="_blank" rel="noopener noreferrer" className={styles.source}>
+                                          {FUENTES[procedencia.fuente] ?? normalizarTexto(procedencia.fuente)} · {procedencia.idFuente} ↗
+                                        </a>
+                                      ) : (
+                                        <span className={styles.fine}>
+                                          {FUENTES[procedencia.fuente] ?? normalizarTexto(procedencia.fuente)} · {SIN_ENLACE_DIRECTO}
+                                        </span>
+                                      )}
+                                      {procedencia.duplicadoDe ? ` · procedencia de ${procedencia.duplicadoDe}` : ""}
+                                    </li>
+                                  ))}
+                                  </ul>
+                                </>
+                              )}
+                              {viaje.duplicadoDe.length > 0 && (
+                                <p className={styles.fine}>
+                                  Registros relacionados: {viaje.duplicadoDe.join(", ")}. Este hecho se cuenta una sola vez.
+                                </p>
+                              )}
+                            </details>
+                          </div>
+                        </li>
+                      );
+                    })}
                   </ul>
                 </section>
               ))}
@@ -325,12 +386,38 @@ export default function AuthorityViajes({ nombreCompleto }: Props) {
         </div>
       )}
 
-      <p className={styles.note}>
-        Cada hecho deduplicado aparece una sola vez y sus procedencias se enumeran en el detalle. Los montos se muestran con su
-        naturaleza y estado, sin sumarlos a otros tipos ni transformar ausencias en ceros.
-      </p>
+      {lectura.parrafos.length > 0 && (
+        <section className={styles.lectura} aria-labelledby="lectura-viajes-title">
+          <span className={styles.lecturaEyebrow}>Lectura de El Cambiómetro</span>
+          <h4 id="lectura-viajes-title" className={styles.lecturaTitle}>Lo que muestran los registros</h4>
+          {lectura.parrafos.map((parrafo) => (
+            <article key={parrafo.titulo} className={styles.lecturaParrafo}>
+              <h5 className={styles.lecturaParrafoTitle}>{parrafo.titulo}</h5>
+              <p className={styles.lecturaTexto}>{parrafo.texto}</p>
+            </article>
+          ))}
+          {lectura.metricas.length > 0 && (
+            <details className={styles.details}>
+              <summary>Ver cómo se calculó</summary>
+              <ul className={styles.metricas}>
+                {lectura.metricas.map((metrica) => (
+                  <li key={metrica.etiqueta} className={styles.metrica}>
+                    <span className={styles.metricaEtiqueta}>{metrica.etiqueta}: {metrica.valor}</span>
+                    <span className={styles.fine}>{metrica.formula}</span>
+                    {metrica.registros.length > 0 && (
+                      <span className={styles.fine}>Registros: {metrica.registros.join(" · ")}</span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              <p className={styles.fine}>Un viático no es el valor del pasaje.</p>
+            </details>
+          )}
+        </section>
+      )}
+
       {fuenteReferencia && (
-        <p className={styles.note}>
+        <p className={styles.sourceNote}>
           <a href={fuenteReferencia.url} target="_blank" rel="noopener noreferrer" className={styles.source}>
             Fuente oficial: {FUENTES[fuenteReferencia.fuente] ?? normalizarTexto(fuenteReferencia.fuente)} ↗
           </a>

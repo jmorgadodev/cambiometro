@@ -11,6 +11,7 @@ export interface PersonSearchEvidence {
   sourceUrl?: string | null;
   officialPersonId?: string | null;
   sourceId?: string | null;
+  relationshipKey?: string;
 }
 
 export interface PersonSearchGroup {
@@ -39,7 +40,9 @@ export function groupPersonSearchEvidence(rows: PersonSearchEvidence[]): PersonS
   const groups = new Map<string, PersonSearchGroup>();
   for (const row of rows) {
     const officialId = row.officialPersonId?.trim();
-    const key = officialId
+    const key = row.relationshipKey
+      ? `relationship:${row.relationshipKey}:${normalizedNameTokens(row.name)}`
+      : officialId
       ? `official:${officialId}`
       : `source:${row.sourceId ?? row.kind}:${normalizedNameTokens(row.name)}:${normalizeName(row.organization ?? "")}`;
     const current = groups.get(key);
@@ -56,7 +59,7 @@ export function groupPersonSearchEvidence(rows: PersonSearchEvidence[]): PersonS
       identityConfidence: officialId ? "official" : "source-scoped",
     });
   }
-  return [...groups.values()].sort((left, right) => left.name.localeCompare(right.name, "es-CL"));
+  return [...groups.values()].sort((left, right) => Number(right.kind === "asesor") - Number(left.kind === "asesor") || left.name.localeCompare(right.name, "es-CL"));
 }
 
 export function personSearchPage<T>(rows: T[], page: number, pageSize = 15) {

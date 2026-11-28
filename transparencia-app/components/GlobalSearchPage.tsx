@@ -5,6 +5,7 @@ import Link from "next/link";
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { groupPersonSearchEvidence, personSearchPage, type PersonSearchEvidence } from "@/lib/person-search-results";
+import { EMPTY_STAFF_SEARCH_INDEX, searchParliamentaryStaff, type StaffSearchIndex } from "@/lib/parliamentary-staff-search";
 import { publicApiUrl } from "@/lib/public-api-origin";
 
 type Category = "all" | "people" | "payments" | "municipalities" | "organizations";
@@ -175,7 +176,7 @@ function mapEntity(row: { id: string; kind: string; name: string; attributes?: R
   };
 }
 
-export default function GlobalSearchPage() {
+export default function GlobalSearchPage({staffIndex = EMPTY_STAFF_SEARCH_INDEX}: {staffIndex?: StaffSearchIndex}) {
   const searchParams = useSearchParams();
   const initialQuery = searchParams.get("q")?.trim() ?? "";
   const [query, setQuery] = useState(initialQuery);
@@ -240,7 +241,12 @@ export default function GlobalSearchPage() {
     setOfficialTotalPages(1);
     setEntityTotalPages(1);
     setPaymentIndexPartial(false);
-    setEvidence([]);
+    const staffRows: PersonSearchEvidence[] = searchParliamentaryStaff(staffIndex, clean).map(row => ({
+      id:row.id, name:row.nombre, kind:row.type, url:row.url, role:row.cargo,
+      organization:row.organo, period:row.periodo, relationshipKey:row.relationshipKey,
+      sourceId:"vinculos-parlamentarios", sourceLabel:"Relación parlamentaria publicada",
+    }));
+    setEvidence(staffRows);
     setSubmittedQuery(clean);
     globalThis.history.replaceState(null, "", `/buscar?q=${encodeURIComponent(clean)}`);
 
@@ -265,7 +271,7 @@ export default function GlobalSearchPage() {
     ].map(mapApiResult);
     const officialRows = (officials?.data ?? []).map(mapOfficial).filter((row): row is PersonSearchEvidence => Boolean(row));
     const entityRows = (entities?.data ?? []).map(mapEntity);
-    const rows = mergeEvidence([...catalogRows, ...entityRows, ...officialRows, ...payments.rows]);
+    const rows = mergeEvidence([...staffRows, ...catalogRows, ...entityRows, ...officialRows, ...payments.rows]);
 
     setEvidence(rows);
     setPaymentIndexPartial(payments.partial);
@@ -326,7 +332,7 @@ export default function GlobalSearchPage() {
             Nombre, organismo o cargo
             <input className="form-input" value={query} onChange={(event) => setQuery(event.target.value)} minLength={2} maxLength={80} autoComplete="off" placeholder="Ej.: Kaiser, Torrealba o Ministerio de Salud" />
           </label>
-          <button className="btn btn-primary remuneration-search__button" type="submit" disabled={loading}>{loading ? "Buscando…" : "Buscar"}</button>
+          <button className="btn btn-primary remuneration-search__button" type="submit" disabled={loading && query.trim() === submittedQuery}>{loading ? "Buscando…" : "Buscar"}</button>
         </form>
 
         <div style={{ display: "flex", flexWrap: "wrap", gap: ".5rem", marginBlock: "1rem" }}>
@@ -337,13 +343,13 @@ export default function GlobalSearchPage() {
 
         {error && <p role="alert" className="empty-state">{error}</p>}
         {loading && <p role="status">Buscando coincidencias…</p>}
-        {!loading && submittedQuery && !error && (
+        {(!loading || evidence.length > 0) && submittedQuery && !error && (
           <>
             <div className="section-heading">
               <div>
                 <p className="eyebrow">RESULTADOS</p>
                 <h2>Coincidencias para “{submittedQuery}”</h2>
-                <p>{nf.format(filteredGroups.length)} personas o entidades distintas · {nf.format(recordCount)} registros consultados</p>
+                <p>{nf.format(filteredGroups.length)} grupos de coincidencias · {nf.format(recordCount)} registros consultados</p>
                 {paymentIndexPartial && <p>Hay más coincidencias de remuneraciones; agrega otro nombre, organismo o período para acotar la búsqueda.</p>}
               </div>
             </div>
@@ -353,10 +359,11 @@ export default function GlobalSearchPage() {
               <div className="evidence-list">
                 {pageWindow.items.map((group) => (
                   <article key={group.key}>
-                    <div><span className="status-label status-label--info">{kindCategory(group.kind) === "payments" ? "Remuneración" : group.kind === "municipalidad" ? "Municipalidad" : kindCategory(group.kind) === "organizations" ? "Organismo" : "Persona / autoridad"}</span></div>
+                    <div><span className="status-label status-label--info">{group.kind === "asesor" ? "Vínculo parlamentario" : kindCategory(group.kind) === "payments" ? "Remuneración" : group.kind === "municipalidad" ? "Municipalidad" : kindCategory(group.kind) === "organizations" ? "Organismo" : "Persona / autoridad"}</span></div>
                     <h3><Link prefetch={false} href={group.url}>{group.name}</Link></h3>
                     <p>{[group.evidence[0]?.role, group.evidence[0]?.organization, group.evidence[0]?.period].filter(Boolean).join(" · ")}</p>
-                    {group.identityConfidence === "source-scoped" && <small>Coincidencias conservadas por fuente y organismo; no se fusionan personas sólo por compartir nombre.</small>}
+                    {group.kind === "asesor" && <p>Abre la ficha del parlamentario asociado, en personal de apoyo o asesorías externas.</p>}
+                    {group.kind !== "asesor" && group.identityConfidence === "source-scoped" && <small>Coincidencias conservadas por fuente y organismo; no se fusionan personas sólo por compartir nombre.</small>}
                     <small>{nf.format(group.evidence.length)} registro{group.evidence.length === 1 ? "" : "s"} en esta consulta</small>
                     <details>
                       <summary>Ver evidencia publicada</summary>

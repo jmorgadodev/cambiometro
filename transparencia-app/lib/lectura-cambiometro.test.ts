@@ -1,8 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { declaracionPorId, REGISTROS_PROBIDAD } from "./ficha-probidad";
-import { ADVERTENCIA_LECTURA, lecturaParaDeclaracion } from "./lectura-cambiometro";
+import { campoOriginal, declaracionPorId, REGISTROS_PROBIDAD } from "./ficha-probidad";
+import {
+  ADVERTENCIA_LECTURA,
+  lecturaParaDeclaracion,
+  metricasLectura,
+} from "./lectura-cambiometro";
 
 const PALABRAS_PROHIBIDAS = /neto|riqueza|irregularidad|regularidad|conflicto de interés|tasación comercial|intención|juicio político/i;
+const NOMBRES_TECNICOS = /\b[a-z]+[A-Z][A-Za-z]*\b|\b(?:avaluoFiscal|montoGlobal|montoClp|montoTipo|naturalezaMonto|grupoVisual|registroTipo|montoPublicado|estadoPublicacion|contenidoResumen|porAnio|montosPorTipo|periodoSeleccionado)\b|\b[a-z]+\.[a-zA-Z]/;
 
 function textoDe(lectura: ReturnType<typeof lecturaParaDeclaracion>): string {
   return lectura.parrafos.map((parrafo) => parrafo.texto).join(" ");
@@ -76,5 +81,71 @@ describe("lecturaParaDeclaracion", () => {
     expect(aspectos!.texto).toMatch(/por número de registros/i);
     expect(aspectos!.texto).toMatch(/no se infieren operaciones/i);
     expect(aspectos!.trazabilidad).toEqual(expect.arrayContaining(["Id_Declaracion"]));
+  });
+});
+
+describe("metricasLectura", () => {
+  const fabiola = declaracionPorId("1728443")!;
+  const metricas = metricasLectura(fabiola);
+
+  it("Fabiola (Id 1728443): vehículos 57,8% de 99.498.788 y crédito de consumo 63,5% de 76.713.357", () => {
+    const vehiculos = metricas.find((metrica) => /vehículos/i.test(metrica.etiqueta));
+    expect(vehiculos).toBeDefined();
+    expect(vehiculos).toMatchObject({
+      valor: "$57.500.000",
+      porcentaje: "57,8%",
+      base: "$99.498.788",
+    });
+    expect(vehiculos!.formula).toContain("57.500.000");
+    expect(vehiculos!.formula).toContain("99.498.788");
+    expect(vehiculos!.formula).toContain("57,8%");
+    expect(vehiculos!.registros).toEqual(expect.arrayContaining([
+      campoOriginal("activos.vehiculosMotorizados[0].avaluoFiscal.valor"),
+      campoOriginal("activos.bienesInmueblesChile[0].avaluoFiscal.valor"),
+    ]));
+
+    const consumo = metricas.find((metrica) => /CRÉDITO DE CONSUMO/i.test(metrica.etiqueta));
+    expect(consumo).toBeDefined();
+    expect(consumo).toMatchObject({
+      valor: "$48.705.953",
+      porcentaje: "63,5%",
+      base: "$76.713.357",
+    });
+    expect(consumo!.formula).toContain("(48.705.953) ÷ pasivo global publicado (76.713.357) × 100 = 63,5%");
+    expect(consumo!.registros).toEqual(expect.arrayContaining([
+      campoOriginal("pasivos.montoGlobal.valor"),
+      campoOriginal("pasivos.deudas[1].monto.valor"),
+    ]));
+  });
+
+  it("redondea a un decimal con coma decimal chilena y nunca afirma valores comerciales", () => {
+    expect(metricas.length).toBeGreaterThan(1);
+    for (const metrica of metricas) {
+      expect(metrica.porcentaje).toMatch(/^\d{1,3}(?:\.\d{3})*,\d%$/);
+      expect(metrica.formula).toContain(metrica.porcentaje);
+    }
+    expect(JSON.stringify(metricas)).not.toMatch(/tasación comercial|valor comercial|patrimonio neto/i);
+  });
+
+  it("la metodología vive sólo en métricas, nunca en el texto de los párrafos", () => {
+    const lectura = lecturaParaDeclaracion(fabiola);
+    expect(lectura.metricas).toEqual(metricas);
+    for (const parrafo of lectura.parrafos) {
+      expect(parrafo.texto).not.toMatch(NOMBRES_TECNICOS);
+      expect(Object.keys(parrafo)).not.toContain("formula");
+      expect(Object.keys(parrafo)).not.toContain("registros");
+      for (const metrica of metricas) {
+        expect(parrafo.texto).not.toContain(metrica.formula);
+        expect(parrafo.texto).not.toContain(metrica.etiqueta);
+      }
+    }
+  });
+
+  it("devuelve métricas vacías cuando faltan los importes de la razón", () => {
+    expect(metricasLectura(null)).toEqual([]);
+    expect(lecturaParaDeclaracion(null).metricas).toEqual([]);
+    const sinDeudas = REGISTROS_PROBIDAD.find((registro) => registro.pasivos.deudas.length === 0);
+    expect(sinDeudas).toBeDefined();
+    expect(metricasLectura(sinDeudas!).some((metrica) => /pasivo global/i.test(metrica.etiqueta))).toBe(false);
   });
 });

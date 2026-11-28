@@ -27,12 +27,31 @@ export interface ParrafoLectura {
 export interface LecturaDeclaracion {
   parrafos: ParrafoLectura[];
   advertencia: string;
+  /** Cifras reproducibles, con metodología pensada para el desplegable. */
+  metricas?: MetricaLectura[];
+}
+
+/**
+ * Cifra derivada de la declaración. `formula` y `registros` son metodología:
+ * pertenecen al desplegable "Ver cómo se calculó", nunca al texto visible.
+ */
+export interface MetricaLectura {
+  etiqueta: string;
+  valor: string;
+  porcentaje: string;
+  base: string;
+  formula: string;
+  registros: string[];
 }
 
 export const ADVERTENCIA_LECTURA =
   "Lectura descriptiva de campos públicos. No estima patrimonio neto ni tasación comercial; no afirma irregularidad, riqueza, conflicto de interés, intención ni juicio político.";
 
 const FORMATO_NUMERO = new Intl.NumberFormat("es-CL", { maximumFractionDigits: 0 });
+const FORMATO_UN_DECIMAL = new Intl.NumberFormat("es-CL", {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+});
 
 const PALABRAS_NUMERO = [
   "cero", "uno", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve", "diez",
@@ -322,15 +341,108 @@ function parrafoAspectos(declaracion: DeclaracionProbidad): ParrafoLectura | nul
   return { titulo: "Aspectos relevantes", texto: frases.join(" "), trazabilidad: [...new Set(trazabilidad.filter(Boolean))] };
 }
 
+function porcentajeDe(parte: number, total: number): string | null {
+  if (!Number.isFinite(parte) || !Number.isFinite(total) || parte < 0 || total <= 0 || parte > total) return null;
+  return `${FORMATO_UN_DECIMAL.format(Math.round((parte / total) * 1000) / 10)}%`;
+}
+
+interface Cociente {
+  etiqueta: string;
+  parte: number;
+  total: number;
+  nombreParte: string;
+  nombreTotal: string;
+  registros: string[];
+}
+
+/** Toda cifra debe poder reconstruirse con los importes que se citan. */
+function metricaPorCociente(cociente: Cociente): MetricaLectura | null {
+  const porcentaje = porcentajeDe(cociente.parte, cociente.total);
+  if (porcentaje === null) return null;
+  return {
+    etiqueta: cociente.etiqueta,
+    valor: pesos(cociente.parte),
+    porcentaje,
+    base: pesos(cociente.total),
+    formula: `${cociente.nombreParte} (${FORMATO_NUMERO.format(cociente.parte)}) ÷ ${cociente.nombreTotal} (${FORMATO_NUMERO.format(cociente.total)}) × 100 = ${porcentaje}`,
+    registros: [...new Set(cociente.registros.filter(Boolean))],
+  };
+}
+
+/**
+ * Avalúos fiscales de vehículos sobre el conjunto de avalúos fiscales
+ * identificados en la declaración (inmuebles chilenos y vehículos). No es una
+ * tasación ni una estimación de valores de mercado.
+ */
+function metricaVehiculos(declaracion: DeclaracionProbidad): MetricaLectura | null {
+  const inmuebles = declaracion.activos.bienesInmueblesChile ?? [];
+  const vehiculos = declaracion.activos.vehiculosMotorizados ?? [];
+  const avaluoInmuebles = sumaPublicada(inmuebles
+    .filter((item) => item.avaluoFiscal?.tipoMonto === "avaluo_fiscal")
+    .map((item) => item.avaluoFiscal));
+  const avaluoVehiculos = sumaPublicada(vehiculos
+    .filter((item) => item.avaluoFiscal?.tipoMonto === "avaluo_fiscal")
+    .map((item) => item.avaluoFiscal));
+  if (avaluoInmuebles === null || avaluoVehiculos === null) return null;
+  return metricaPorCociente({
+    etiqueta: "Avalúos fiscales de vehículos dentro de los avalúos fiscales identificados",
+    parte: avaluoVehiculos,
+    total: avaluoInmuebles + avaluoVehiculos,
+    nombreParte: "avalúos fiscales de vehículos",
+    nombreTotal: "avalúos fiscales identificados en la declaración",
+    registros: [
+      ...vehiculos.map((_item, indice) => campoOriginal(`activos.vehiculosMotorizados[${indice}].avaluoFiscal.valor`)),
+      ...inmuebles.map((_item, indice) => campoOriginal(`activos.bienesInmueblesChile[${indice}].avaluoFiscal.valor`)),
+    ],
+  });
+}
+
+/** Cada obligación individualizada sobre el pasivo global publicado. */
+function metricasObligaciones(declaracion: DeclaracionProbidad): MetricaLectura[] {
+  const global = resumenDeclaracion(declaracion)?.sumaPasivosGlobales;
+  if (global === null || global === undefined) return [];
+  return (declaracion.pasivos.deudas ?? []).flatMap((deuda, indice) => {
+    const tipo = valorCampo(deuda.tipo);
+    const monto = montoPublicado(deuda.monto);
+    if (!tipo || monto === null) return [];
+    const metrica = metricaPorCociente({
+      etiqueta: `${tipo} dentro del pasivo global publicado`,
+      parte: monto,
+      total: global,
+      nombreParte: `monto declarado como ${tipo}`,
+      nombreTotal: "pasivo global publicado",
+      registros: [
+        campoOriginal(`pasivos.deudas[${indice}].monto.valor`),
+        campoOriginal("pasivos.montoGlobal.valor"),
+      ],
+    });
+    return metrica ? [metrica] : [];
+  });
+}
+
+/**
+ * Métricas editoriales: sólo cocientes con numerador y denominador publicados.
+ * La metodología vive en `formula` y `registros`, nunca en los párrafos.
+ */
+export function metricasLectura(declaracion: DeclaracionProbidad | null): MetricaLectura[] {
+  if (!declaracion) return [];
+  const vehiculos = metricaVehiculos(declaracion);
+  return [...(vehiculos ? [vehiculos] : []), ...metricasObligaciones(declaracion)];
+}
+
 /**
  * Genera la lectura de una declaración. Los párrafos sin datos suficientes se
  * omiten; la advertencia aclara siempre qué no se afirma.
  */
 export function lecturaParaDeclaracion(declaracion: DeclaracionProbidad | null): LecturaDeclaracion {
-  if (!declaracion) return { parrafos: [], advertencia: ADVERTENCIA_LECTURA };
+  if (!declaracion) return { parrafos: [], advertencia: ADVERTENCIA_LECTURA, metricas: [] };
   const constructores = [parrafoBienes, parrafoObligaciones, parrafoActividades, parrafoAspectos];
   const parrafos = constructores
     .map((construir) => construir(declaracion))
     .filter((parrafo): parrafo is ParrafoLectura => parrafo !== null);
-  return { parrafos, advertencia: ADVERTENCIA_LECTURA };
+  return {
+    parrafos,
+    advertencia: ADVERTENCIA_LECTURA,
+    metricas: metricasLectura(declaracion),
+  };
 }

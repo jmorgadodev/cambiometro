@@ -1,3 +1,4 @@
+import { loadParliamentaryStaffSearch } from "@/lib/parliamentary-staff-search-data";
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import GlobalSearchPage from "@/components/GlobalSearchPage";
@@ -11,7 +12,7 @@ export const metadata: Metadata = {
 export default function SearchPage() {
   return (
     <Suspense fallback={<main className="container-main" aria-busy="true" />}>
-      <GlobalSearchPage />
+      <GlobalSearchPage staffIndex={loadParliamentaryStaffSearch()} />
     </Suspense>
   );
 }
