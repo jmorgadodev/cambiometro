@@ -151,7 +151,7 @@ export function isGenericCabinetCommentarySignal(
   if (signal.person_name?.trim()) return false;
   const title = String(signal.title ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   return /\bcambio de gabinete\b/.test(title)
-    && /\b(?:divide|insisten|insiste|necesidad|reajuste|descarto|negativa|cuestionamientos|llamados)\b/.test(title);
+    && /\b(?:divide|insisten|insiste|necesidad|reajuste|descarto|negativa|cuestionamientos|llamados|portazo|proyecta|proyectan|respalda|respaldo|postergar|posterga|debate|pide|piden|exige|exigen)\b/.test(title);
 }
 
 export function isPublicMovementSignal(signal: Partial<Pick<MovimientoSignal, "title" | "person_name">>): boolean {

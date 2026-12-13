@@ -122,15 +122,21 @@ function pendingSignalExclusionReason(signal) {
   if (isDeferredMovementDecision(signal.title)) return "pending_decision_not_announcement";
   const title = normalizeSignalText(signal.title);
   if (!signal.person_name && /\bcambio de gabinete\b/u.test(title)
-    && /\b(?:divide|insisten|insiste|necesidad|reajuste|descarto|negativa|cuestionamientos|llamados)\b/u.test(title)) {
+    && /\b(?:divide|insisten|insiste|necesidad|reajuste|descarto|negativa|cuestionamientos|llamados|portazo|proyecta|proyectan|respalda|respaldo|postergar|posterga|debate|pide|piden|exige|exigen)\b/u.test(title)) {
     return "generic_cabinet_commentary_not_departure";
   }
   if (/\b(?:protest\w*|manifestantes?|feministas?|organizaciones?)\b.{0,120}\b(?:exigen|exige|piden|pide|reclaman|reclama|demandan|demanda)\b.{0,80}\b(?:renuncia|salida)\b/u.test(title)) return "public_demand_not_departure";
   if (/\basume\s+(?:la\s+)?calidad\s+de\s+(?:imputad[oa]s?|acusad[oa]s?|formalizad[oa]s?)\b/u.test(title)) return "investigation_status_not_departure";
-  if (/\b(?:oposicion por|reacciones?\b.{0,80}\b(?:salida|renuncia)|analista\b.{0,80}\b(?:salida|renuncia)|cientista politico\b.{0,80}\b(?:salida|renuncia)|vocero\b.{0,80}\bpor salida|la salida\b.{0,60}\bno descomprime|despide\b.{0,80}\btras su salida|bienvenida\b.{0,80}\btras salida|acumula\s+\d+\s+(?:salidas|renuncias))\b/u.test(title)) return "commentary_or_recap_not_movement";
+  if (/\b(?:oposicion por|reacciones?\b.{0,80}\b(?:salida|renuncia)|analistas?\b.{0,80}\b(?:salida|renuncia)|cientista politico\b.{0,80}\b(?:salida|renuncia)|vocero\b.{0,80}\b(?:por|tras|y) salida|la salida\b.{0,60}\bno descomprime|despide\b.{0,80}\btras su salida|bienvenida\b.{0,80}\btras salida|acumula\s+\d+\s+(?:salidas|renuncias))\b/u.test(title)) return "commentary_or_recap_not_movement";
+  if (/\b(?:explica|explican|explico|tilda|califica|describe)\b.{0,80}\b(?:salida|renuncia|remocion)\b/u.test(title)
+    || /\bsalida\b.{0,80}\b(?:golpea|descapi\w*)\b/u.test(title)
+    || /\b(?:pide|piden|exige|exigen|solicita|solicitan)\b.{0,100}\b(?:cambios|ajuste|reajuste)\b.{0,100}\btras\b.{0,60}\b(?:salida|renuncia)\b/u.test(title)) return "commentary_or_recap_not_movement";
   if (/\bdecreto\b/u.test(title) && !MOVEMENT_KEYWORDS.test(signal.title)) return "not_authority_movement_announcement";
   if (/\b(?:diputad[oa]s?|senador(?:a|es|as)?|oposicion|neme|panelista|exministro|exministra)\b.{0,100}\b(?:pedir|pide|piden|pidio|exigir|exige|exigen|exigio|solicitar|solicita|solicitan|solicito)\b.{0,80}\b(?:renuncia|salida)\b/u.test(title)) return "political_demand_not_announcement";
-  if (/\brenuncia(?:n|r|ron)?\s+(?:a|al)\s+(?:(?:su|la|el)\s+)?(?:militancia|partido|renovacion nacional|rn|udi|republicanos|democracia cristiana)\b/u.test(title)) return "party_membership_change_not_public_office_exit";
+  if (/\b(?:udi|rn|pdg|partido republicano|democracia cristiana|renovacion nacional)\b.{0,80}\b(?:pide|piden|pidio|exige|exigen|solicita|solicitan)\b.{0,60}\brenuncia\b/u.test(title)) return "party_demand_not_announcement";
+  if (/\brenuncia(?:n|r|ron)?\s+(?:a|al)\s+(?:(?:su|la|el)\s+)?(?:militancia|partido|bancada|coalicion|renovacion nacional|rn|udi|republicanos|democracia cristiana)\b/u.test(title)
+    || /\brenuncia\b.{0,80}\ba su (?:bancada|partido)\b/u.test(title)) return "party_membership_change_not_public_office_exit";
+  if (/\b(?:netanyahu|zelensky|putin|maduro|trump|biden)\b/u.test(title)) return "foreign_authority_not_chile_scope";
   const context = normalizeSignalText([signal.title, signal.summary, signal.role, signal.ministry].filter(Boolean).join(" "));
   const judicial = /\b(?:juez|jueza|magistrado|magistrada|corte suprema|corte de apelaciones|tribunal constitucional)\b/u.test(title);
   const executive = /\b(?:seremi|subsecretario|subsecretaria|ministerio|delegado presidencial|delegada presidencial|ministro de estado|ministra de estado)\b/u.test(context)
@@ -396,10 +402,21 @@ export function normalizeMovementPayload(payload) {
 }
 
 export function classifySignalType(title) {
-  const value = String(title ?? "").toLowerCase();
-  if (/renunci|salida/.test(value)) return "renuncia";
-  if (/remoc|remueve|cese/.test(value)) return "remocion";
-  if (/nombra|nombramiento|designa|designación|asume/.test(value)) return "nombramiento";
+  const value = normalizeSignalText(title);
+  if (/\bno asumira\b|\bno asumio\b/.test(value)) return "nombramiento-fallido";
+  // Gana el marcador más temprano del titular: un nombramiento que menciona
+  // la salida previa no es una renuncia, y viceversa.
+  const groups = [
+    ["remocion", /\b(?:remueve|removido|removida|remocion|destituye|destitucion|cese)\b/],
+    ["nombramiento", /\b(?:nombramiento|nombra|nombrado|designa|designado|designacion|asumira|asume|es el nuevo|es la nueva|como nuevo|como nueva)\b/],
+    ["renuncia", /\b(?:renuncia|renuncio|renunciaron|renunciado|salida)\b/],
+  ];
+  let best = null;
+  for (const [type, pattern] of groups) {
+    const index = value.search(pattern);
+    if (index >= 0 && (best === null || index < best.index)) best = { type, index };
+  }
+  if (best) return best.type;
   if (/decreto/.test(value)) return "confirmacion";
   return "cambio";
 }
@@ -1127,6 +1144,12 @@ export function buildMovementPayload(previous, { now = new Date().toISOString(),
   const mergedSignals = mergeSignalCollections(namedPreviousSignals, signalSeeds, namedSignals);
   const excludedSignals = mergedSignals.filter((signal) => signal.status === "en_confirmacion" && pendingSignalExclusionReason(signal));
   const excludedIds = new Set(excludedSignals.map((signal) => signal.signal_id));
+  // Sin persona ni cargo identificado no hay sujeto publicable: la señal
+  // queda como observación para revisión, no como registro público.
+  const anonymousSignals = mergedSignals.filter((signal) => !excludedIds.has(signal.signal_id)
+    && !String(signal.person_name ?? "").trim()
+    && !String(signal.role ?? "").trim());
+  const anonymousIds = new Set(anonymousSignals.map((signal) => signal.signal_id));
   const observations = new Map((previous.signal_observations ?? []).map((item) => [item.signal_id, item]));
   for (const signal of excludedSignals) {
     if (!observations.has(signal.signal_id)) observations.set(signal.signal_id, {
@@ -1134,8 +1157,14 @@ export function buildMovementPayload(previous, { now = new Date().toISOString(),
       title: signal.title, url: signal.url, date: signal.date, observed_at: now,
     });
   }
+  for (const signal of anonymousSignals) {
+    if (!observations.has(signal.signal_id)) observations.set(signal.signal_id, {
+      signal_id: signal.signal_id, reason: "anonymous_unreviewed_signal",
+      title: signal.title, url: signal.url, date: signal.date, observed_at: now,
+    });
+  }
   const retainedSignals = mergedSignals
-    .filter((signal) => !excludedIds.has(signal.signal_id))
+    .filter((signal) => !excludedIds.has(signal.signal_id) && !anonymousIds.has(signal.signal_id))
     .filter((signal) => ["en_confirmacion", "corroborado", "verificado", "verificado_oficial"].includes(signal.status))
     .filter((signal) => !isSignalAlreadyInMovement(signal, movimientos))
     .slice(-250);

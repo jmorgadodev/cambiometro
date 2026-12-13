@@ -43,3 +43,18 @@ Desde transparencia-app: node node_modules/vitest/vitest.mjs run lib/movimientos
 Comprobación aislada opcional: node artifacts/fase5/verify-pages.mjs desde transparencia-app. Replay guardado opcional: node transparencia-app/artifacts/fase5/check-captured-release.mjs desde la raíz. Scripts, recibos y copia de la captura quedan en artifacts/fase5 (ignorados por Git), independientes del worktree anterior. No son fuentes para una publicación UI-only; ésta hidrata R2. No volver a ejecutar comprobaciones ya correctas sin cambios relevantes.
 
 El calendario se lee sólo en el servidor por ruta de repositorio, sin importación de archivos fuera de la raíz Turbopack ni cambio de configuración Next. Si no está disponible, se declara programación no documentada.
+
+## Contención de diciembre — 13-12-2026
+
+Diagnóstico verificado contra producción: el ETL diario y el refresco de Pages corrían con éxito, pero el registro publicaba 19 señales anónimas de prensa del 01-12 al 11-12 (reacciones, columnas y un titular internacional sin relación con autoridades chilenas) sobre el catálogo reconciliado de 46 salidas con corte 14-09-2026. Causas: el extractor no asigna persona ni cargo a los titulares nuevos, las exclusiones de comentario eran una lista cerrada contra titulares de septiembre–octubre, `classifySignalType` resolvía por presencia de palabra y no por el marcador más temprano, y las señales pendientes no vencían nunca.
+
+Corrección local (rama `codex/movimientos-contencion-20261213`, sin publicar):
+
+- `pendingSignalExclusionReason`: patrones de reacción/recapitulación de diciembre (explica/tilda/golpea/descalifica tras una salida; analistas evalúan; vocero y salida; pide cambios tras salida), demanda partidaria y renuncia a bancada/partido, debate genérico de gabinete ampliado (pide, exige, proyecta, respalda, postergar, debate, portazo) y alcance extranjero.
+- `classifySignalType`: gana el marcador más temprano (remoción, nombramiento o renuncia) en el titular normalizado; "no asumirá" clasifica como `nombramiento-fallido`.
+- Retención pública: una señal sin persona ni cargo no entra al payload publicado; queda en `signal_observations` con motivo `anonymous_unreviewed_signal` para revisión de curación. Las 17 señales revisadas conservan persona y cargo, por lo que no se afectan.
+- Guardas: `verify-prod-movimientos.mjs` exige que toda señal publicada tenga persona o cargo; el runbook ETL documenta la nueva regla.
+
+Verificación: 171 pruebas de Movimientos y consumidores en verde (11 archivos), incluidas regresiones nuevas con los titulares reales de diciembre. Replay local del payload vigente de producción (sin extracción ni publicación): 46 movimientos intactos, señales 36 → 17 revisadas, 0 anónimas publicadas, 19 retiradas (14 por exclusión y 5 anónimas reales —remoción de Iván Poduje, nombramiento de Guillermo Rolando y no-asunción de Juana Nazal— conservadas como observación para curación), `en_confirmacion` 5, `total_eventos_publicados` 63 y `salidas_comparables` 61 sin cambios. La guarda de publicación acepta el candidato y `hasMovementPublicChanges` confirma la purga en el próximo ETL.
+
+Pendiente fuera de alcance: promover a movimientos del catálogo los casos reales de octubre–diciembre requiere reconciliación documental caso a caso; no se hizo en esta contención.

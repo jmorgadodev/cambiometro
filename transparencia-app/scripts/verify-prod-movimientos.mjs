@@ -42,6 +42,7 @@ const snapshot = await fetch(productionUrl("/data/movimientos.json"), { headers,
 assert(snapshot.status === 200, "/data/movimientos.json responde 200");
 const payload = await snapshot.json();
 assert(payload.pipeline === "etl_movimientos_autoridades", "el snapshot identifica el pipeline correcto");
+assert((payload.signals ?? []).every((signal) => signal.person_name?.trim() || signal.role?.trim()), "no se publican señales anónimas sin revisión");
 if (payload.release_status === "blocked_pending_official_reconciliation") {
   assert(Array.isArray(payload.movimientos) && payload.movimientos.length === 0, "el asset público no expone el snapshot en revisión");
   assert(pageHtml.includes("Validación documental en curso"), "la ruta informa la validación documental");
