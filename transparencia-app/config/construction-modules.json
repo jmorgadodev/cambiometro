@@ -35,11 +35,6 @@
     "href": "/gastos-operacionales"
   },
   {
-    "id": "municipalidades",
-    "label": "Municipalidades",
-    "href": "/municipalidades"
-  },
-  {
     "id": "personas",
     "label": "Directorio de personas",
     "href": "/personas"

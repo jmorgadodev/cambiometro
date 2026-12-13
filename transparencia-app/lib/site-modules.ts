@@ -18,6 +18,7 @@ export const ACTIVE_MODULES: readonly SiteModule[] = [
   { id: "movimientos", label: "Movimientos", fullLabel: "Movimientos de autoridades", href: "/movimientos", description: "Renuncias, nombramientos y relevos con estado de confirmación.", status: "active" },
   { id: "metodologia", label: "Metodología", fullLabel: "Metodología", href: "/como-funciona", description: "Cómo recolectamos, validamos, versionamos y publicamos evidencia.", status: "active" },
   { id: "dashboard", label: "Dashboard", fullLabel: "Dashboards", href: "/dashboard", description: "Paneles interactivos para explorar y comparar los datos disponibles.", status: "active" },
+  { id: "municipalidades", label: "Municipalidades", fullLabel: "Municipalidades y comunas", href: "/municipalidades", description: "Presupuestos SINIM, dotación CPLT, alcaldes y compras públicas de las 345 municipalidades que administran las 346 comunas.", status: "active" },
 ] as const;
 
 export const CONSTRUCTION_MODULES: readonly SiteModule[] = constructionModules.map(({ id, label, href }) => ({

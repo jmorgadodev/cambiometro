@@ -280,11 +280,15 @@ try {
   await page.screenshot({ path: join(tmpdir(), "transparencia-home-desktop.png"), fullPage: true });
 
   // Las páginas aplazadas mantienen URL, aviso SSR y alternativas activas.
-  for (const path of ["/cruces", "/funcionarios", "/municipalidades/muni-maipu", "/servicios-publicos", "/servicios-publicos/min-agricultura", "/entidades/person-camara-1009"]) {
+  for (const path of ["/cruces", "/funcionarios", "/servicios-publicos", "/servicios-publicos/min-agricultura", "/entidades/person-camara-1009"]) {
     await gotoWithNetworkRetry(`${baseUrl}${path}`);
     await page.getByRole("note", { name: "Aviso de apartado en desarrollo" }).waitFor();
     assert((await page.getByRole("heading", { level: 1 }).count()) > 0, "El contenido del módulo sigue consultable");
   }
+  // Municipalidades está habilitada (13-12-2026): ficha activa sin aviso.
+  await gotoWithNetworkRetry(`${baseUrl}/municipalidades/muni-maipu`);
+  await page.getByRole("heading", { level: 1 }).waitFor({ state: "visible", timeout: 15_000 });
+  assert.equal(await page.getByRole("note", { name: "Aviso de apartado en desarrollo" }).count(), 0, "Municipalidades habilitada no muestra aviso de construcción");
 
   await gotoWithNetworkRetry(`${baseUrl}/politico/?cargo=Senador&q=Kaiser`);
   await page.getByRole("heading", { name: "Cámara y Senado", exact: true }).waitFor();

@@ -13,7 +13,7 @@
 
 ## Áreas aplazadas
 
-El catálogo único de las catorce áreas es transparencia-app/config/construction-modules.json. Header, footer, avisos de construcción y generadores SEO consumen ese catálogo. Las URL y sus rutas profundas permanecen seleccionables con aviso, noindex y acceso a las seis áreas activas. No se borran sus datasets ni APIs publicadas.
+El catálogo único de las áreas en construcción es transparencia-app/config/construction-modules.json (trece tras habilitar Municipalidades el 13-12-2026). Header, footer, avisos de construcción y generadores SEO consumen ese catálogo. Las URL y sus rutas profundas permanecen seleccionables con aviso, noindex y acceso a las seis áreas activas. No se borran sus datasets ni APIs publicadas.
 
 Gastos y remuneraciones generales están aplazados como páginas independientes. Gastos, dieta y apoyo de cada parlamentario permanecen activos dentro de su ficha y mantienen sus ETL. Dashboard se incorpora en la entrega local con el panel parlamentario; Reportajes continúa como fase posterior.
 
@@ -34,6 +34,8 @@ Por instrucción expresa de Jorge, En construcción muestra aviso sobre el conte
 ## Alcance actualizado por Jorge — 19-11-2026
 
 Datos se incorpora a En construcción y conserva contenido/URLs. Menú activo: Cámara, Partidos, Votaciones, Movimientos, Metodología y Dashboard. Dashboard se añade por la solicitud posterior del mismo día; Datos permanece en construcción. Votaciones adopta la herramienta editorial como referencia de interacción, elimina Asistencia y consulta votos/sesiones dentro de la web. Plan coordinado: tasks/votaciones/explorador-editorial-plan.md.
+
+Actualización 13-12-2026: Municipalidades pasa al menú activo (siete áreas) con la aclaración editorial "345 municipalidades que administran las 346 comunas del país". Sale del catálogo de construcción: sin aviso, indexable y en sitemap. La cobertura parcial de nóminas CPLT sigue visible en la propia página; habilitar no certifica la calidad pendiente de duplicados CPLT municipales.
 
 ## Dashboard en el menú — incremento local
 
