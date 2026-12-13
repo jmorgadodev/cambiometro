@@ -26,7 +26,9 @@ export const MOVIMIENTOS_SOURCES = Object.freeze([
     id: "gob-cl",
     label: "Gob.cl Noticias",
     tier: "official",
-    url: "https://www.gob.cl/noticias/",
+    // El RSS oficial trae titular, fecha y bajada estructurados; la página
+    // HTML queda como variante de recuperación en GOB_CL_URL_VARIANTS.
+    url: "https://www.gob.cl/noticias/feed/rss/",
   },
   {
     id: "prensa-presidencia",
@@ -221,7 +223,12 @@ function findLegalConfirmation(left, right) {
       .flatMap((value) => normalizeSignalText(value ?? "").split(/[^a-z0-9]+/))
       .filter((word) => word.length >= 5 && !["ministerio", "secretaria", "regional"].includes(word));
     const confirmsCessation = /\b(?:aceptase|acepta|acepto|aceptada|aceptado)\b.{0,80}\brenuncia\b|\brenuncia\b.{0,80}\b(?:aceptada|aceptase|acepto)\b|\b(?:cesa|cese|cesese|remueve|remocion)\b.{0,80}\b(?:cargo|funciones)\b/u.test(documentText);
-    if (!documentText.includes(person) || !locationOrAgencyTerms.some((word) => documentText.includes(word)) || !confirmsCessation) continue;
+    // Un acto de nombramiento oficializa un anuncio entrante igual que un
+    // acto de cese oficializa una salida; no se mezclan ambos causales.
+    const appointmentTypes = new Set(["nombramiento", "designacion", "reasuncion", "confirmacion"]);
+    const confirmsAppointment = appointmentTypes.has(pending.tipo)
+      && /\b(?:nombra|nombrado|designa|designado|nombramiento|designacion)\b/u.test(documentText);
+    if (!documentText.includes(person) || !locationOrAgencyTerms.some((word) => documentText.includes(word)) || !(confirmsCessation || confirmsAppointment)) continue;
 
     return {
       source_id: evidence.source_id,
@@ -552,7 +559,10 @@ export function parseMovementSignals(body, source) {
     const anchorPattern = /<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
     const articleDate = readHtmlArticleDate(text) || publishedDateFromUrl(source.url);
     for (const match of text.matchAll(anchorPattern)) {
-      if (articleDate) break;
+      // En una página de artículo (seguimiento) no se extraen enlaces
+      // laterales; en un índice oficial sí se escanean todos los titulares,
+      // aunque el índice traiga una fecha editorial en sus metadatos.
+      if (articleDate && source.pending_followup) break;
       const title = decodeHtml(match[2]);
       if (!title || !isAuthorityMovementSignal(title, "")) continue;
       const url = normalizeUrl(match[1], source.url);
@@ -589,6 +599,13 @@ export function parseMovementSignals(body, source) {
     fase: "anunciado",
     status: "en_confirmacion",
   }));
+}
+
+/** Un shell SPA responde 200 sin contenido editorial ni enlaces: no es una fuente sana. */
+function isSpaShellBody(body) {
+  const shell = /<div[^>]*\bid=["'](?:root|app)["']|<app-root[\s>]|<script[^>]*type=["']module["'][^>]*src=["']\/assets\//i.test(body);
+  const hasExternalLinks = /<a\b[^>]*href=["']https?:\/\//i.test(body);
+  return shell && !hasExternalLinks;
 }
 
 /**
@@ -628,6 +645,7 @@ async function fetchOfficialWithSystemCurl(source, timeoutMs) {
       if (/cf-chl-|challenge-platform|just a moment\.\.\.|enable javascript and cookies/i.test(body)) {
         throw new Error("SOURCE_CHALLENGE_PAGE");
       }
+      if (isSpaShellBody(body)) throw new Error("SOURCE_SPA_SHELL");
       return {
         ...source,
         ok: true,
@@ -667,6 +685,7 @@ export async function fetchSource(source, { fetchImpl = fetch, retries = 2, time
         if (/cf-chl-|challenge-platform|just a moment\.\.\.|enable javascript and cookies/i.test(body)) {
           throw new Error("SOURCE_CHALLENGE_PAGE");
         }
+        if (isSpaShellBody(body)) throw new Error("SOURCE_SPA_SHELL");
         return {
           ...source,
           ok: true,

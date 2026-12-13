@@ -6,6 +6,7 @@ import {
   calculateMovimientoEstado,
   classifySignalType,
   collectMovementSources,
+  fetchSource,
   materializeKnownSignals,
   MOVIMIENTOS_SOURCES,
   normalizeMovementPayload,
@@ -136,6 +137,29 @@ describe("contención de titulares de reacción y señales anónimas (diciembre 
     expect(result.signals.map((signal) => signal.signal_id)).toEqual(["named-signal"]);
     expect(result.signal_observations).toContainEqual(expect.objectContaining({ signal_id: "anon-removal", reason: "anonymous_unreviewed_signal" }));
     expect(result.signal_observations).toContainEqual(expect.objectContaining({ signal_id: "anon-appointment", reason: "anonymous_unreviewed_signal" }));
+  });
+
+  it("escanea un índice oficial aunque traiga fecha editorial en sus metadatos", () => {
+    const html = '<meta property="article:published_time" content="2026-12-09T10:00:00Z"><a href="/noticias/2026/12/04/presidente-kast-remueve-a-ivan-poduje/">Presidente Kast remueve a ministro Iván Poduje del Minvu</a>';
+    const rows = parseMovementSignals(html, { id: "gob-cl", url: "https://www.gob.cl/noticias/", contentType: "text/html" });
+    expect(rows).toHaveLength(1);
+    expect(rows[0].date).toBe("2026-12-04");
+  });
+
+  it("lee el RSS oficial de gob.cl como fuente estructurada", () => {
+    const rss = '<?xml version="1.0"?><rss version="2.0"><channel><title>Gob.cl</title><item><title>Presidente Kast nombra ministro de Vivienda a Guillermo Rolando</title><link>https://www.gob.cl/noticias/presidente-kast-nombra-ministro/</link><description>El Presidente nombra ministro de Vivienda y Urbanismo a Guillermo Rolando.</description><pubDate>Wed, 09 Dec 2026 12:00:00 GMT</pubDate></item></channel></rss>';
+    const rows = parseMovementSignals(rss, { id: "gob-cl", url: "https://www.gob.cl/noticias/feed/rss/", contentType: "application/rss+xml" });
+    expect(rows).toHaveLength(1);
+    expect(rows[0].date).toBe("2026-12-09");
+  });
+
+  it("marca como no sana una fuente oficial que sólo responde un shell SPA", async () => {
+    const shell = '<html><head><script type="module" crossorigin src="/assets/index-ejemplo.js"></script></head><body><div id="app"></div></body></html>'.padEnd(220);
+    const result = await fetchSource(
+      { id: "prensa-presidencia", tier: "official", url: "https://prensa.example.test/comunicados.aspx" },
+      { retries: 0, fetchImpl: async () => new Response(shell, { headers: { "content-type": "text/html" } }) },
+    );
+    expect(result).toMatchObject({ ok: false, error: "SOURCE_SPA_SHELL" });
   });
 
   it("clasifica por el marcador más temprano y no por la palabra salida", () => {
@@ -608,6 +632,49 @@ describe("pipeline automático de movimientos", () => {
     expect(payload.stats.total_eventos_publicados).toBe(3);
     expect(payload.stats.eventos_con_respaldo).toBe(2);
     expect(payload.movimientos.filter((movement) => /Kattia Durán/i.test(movement.saliente ?? ""))).toHaveLength(0);
+  });
+
+  it("oficializa un nombramiento entrante cuando el acto legal nombra a la persona en el cargo", () => {
+    const pending = {
+      signal_id: "signal-rolando-prensa",
+      person_name: "Guillermo Rolando",
+      role: "Ministro de Vivienda y Urbanismo",
+      ministry: "Ministerio de Vivienda y Urbanismo",
+      region: "Nacional",
+      title: "Guillermo Rolando es el nuevo ministro de Vivienda",
+      url: "https://radio.example.test/rolando",
+      date: "2026-12-09",
+      status: "en_confirmacion",
+      source_id: "radio",
+      source_tier: "press",
+      source_label: "Radio",
+      detected_at: "2026-12-09T12:00:00Z",
+      tipo: "nombramiento",
+    };
+    const legalDocument = {
+      signal_id: "legal-rolando",
+      title: "Decreto nombra ministro de Vivienda y Urbanismo a Guillermo Rolando",
+      summary: "Nómbrese a Guillermo Rolando en el cargo de Ministro de Vivienda y Urbanismo.",
+      url: "https://www.diariooficial.interior.gob.cl/publicaciones/2026/12/10/",
+      date: "2026-12-10",
+      status: "en_confirmacion",
+      source_id: "diario-oficial",
+      source_tier: "official",
+      source_label: "Diario Oficial",
+      detected_at: "2026-12-10T12:00:00Z",
+    };
+
+    const payload = buildMovementPayload({ ...baseline, signals: [pending] }, {
+      now: "2026-12-10T12:00:00Z",
+      signals: [legalDocument],
+    });
+
+    expect(payload.signals).toHaveLength(1);
+    expect(payload.signals[0]).toMatchObject({
+      signal_id: pending.signal_id,
+      status: "verificado_oficial",
+      verification: { source_id: "diario-oficial", url: legalDocument.url, date: legalDocument.date },
+    });
   });
 
   it("no confirma un anuncio sólo por encontrar el nombre en un documento legal sin acto de cese", () => {

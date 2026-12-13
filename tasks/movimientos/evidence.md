@@ -58,3 +58,30 @@ Corrección local (rama `codex/movimientos-contencion-20261213`, sin publicar):
 Verificación: 171 pruebas de Movimientos y consumidores en verde (11 archivos), incluidas regresiones nuevas con los titulares reales de diciembre. Replay local del payload vigente de producción (sin extracción ni publicación): 46 movimientos intactos, señales 36 → 17 revisadas, 0 anónimas publicadas, 19 retiradas (14 por exclusión y 5 anónimas reales —remoción de Iván Poduje, nombramiento de Guillermo Rolando y no-asunción de Juana Nazal— conservadas como observación para curación), `en_confirmacion` 5, `total_eventos_publicados` 63 y `salidas_comparables` 61 sin cambios. La guarda de publicación acepta el candidato y `hasMovementPublicChanges` confirma la purga en el próximo ETL.
 
 Pendiente fuera de alcance: promover a movimientos del catálogo los casos reales de octubre–diciembre requiere reconciliación documental caso a caso; no se hizo en esta contención.
+
+## Separación oficial/informado y búsqueda del acto oficial — 13-12-2026
+
+Revisión en fuentes oficiales (índices y portales de gob.cl, ministerios y Diario Oficial; sin extracción ETL ni publicación) de los casos discrepantes con RenunciasKast (64 casos al 09-12-2026) y de las señales `en_confirmacion` vigentes:
+
+| Caso | Evidencia oficial localizada | Estado asignado |
+|---|---|---|
+| Iván Poduje (ministro de Vivienda, 04-12) | Sin acto individualizado en los índices oficiales consultados; prensa (BioBioChile) + reemplazo oficializado por MINVU el 09-12 | `corroborado` (informado) |
+| Natalia Aguilar (subsecretaria de Vivienda → Segegob, 09-12) | Sin acto localizado; prensa (The Clinic) | `corroborado`, `cambio-puesto` |
+| Juan Pablo Mellado (delegado provincial → regional del Biobío, 04-12) | Sin acto localizado; prensa regional (Diario Concepción) | `corroborado`, `cambio-puesto` |
+| Francisco Meza (seremi de Vivienda de Arica → Serviu, 02-12) | Sin acto localizado; prensa regional (FronteraNorte, concurso ADP) | `corroborado`, `cambio-puesto` |
+| Guillermo Rolando (nombramiento entrante, 09-12) | Comunicado oficial del MINVU que lo nombra ministro | `verificado` (institucional, no acto legal) |
+| José Bravo Burgos (solicitud Minsal, 15-09) | Sin acto de cese individualizado localizado | se mantiene `en_confirmacion` |
+| Isabel Rojas (anuncio 20-11) | Sin formalización localizada en fuentes oficiales consultadas | se mantiene `en_confirmacion` |
+
+Las cinco semillas nuevas quedan en `data/movimientos-reviewed-signals.json` con nota de revisión por caso. Con ellas, lo comparable pasa de 61 a **65** (la referencia registra 64: la única diferencia restante es Isabel Rojas, pendiente sin formalizar en nuestro registro y ausente en el suyo). El total público pasa de 63 a **68** casos (46 movimientos + 22 señales).
+
+Mejoras del modelo de búsqueda (para que el estado cambie cuando aparezca el acto oficial):
+
+- La fuente `gob-cl` usa ahora el RSS oficial (`/noticias/feed/rss/`, titular, fecha y bajada estructurados) como URL principal; el HTML queda como variante de recuperación.
+- El escaneo de titulares en índices ya no se corta por la fecha editorial de la página; solo las páginas de artículo seguidas como evidencia (`pending_followup`) excluyen enlaces laterales.
+- `findLegalConfirmation` también acepta el acto de nombramiento (`nombra/designa` + persona + cargo/organismo) para oficializar anuncios entrantes, además del acto de cese existente. Al aparecer el decreto en Diario Oficial/LeyChile, la señal pasa sola a `verificado_oficial` conservando su ID.
+- Se detecta el shell SPA vacío (p. ej. Prensa Presidencia hoy responde solo la cáscara de la aplicación): la fuente se marca no sana (`SOURCE_SPA_SHELL`) en vez de figurar como disponible sin contenido.
+
+Verificación: 175 pruebas del módulo en verde (11 archivos), tipos y lint de archivos tocados limpios, integridad sin incidentes. Replay local del snapshot productivo: 46 movimientos intactos, señales 36 → 22, 0 anónimas, `salidas_comparables` 65, `en_confirmacion` 5 (solo semillas pendientes reales), y la cobertura anónima de Poduje/Rolando queda anexada como fuentes relacionadas de sus casos curados.
+
+Límite honesto: los índices web actuales de Diario Oficial y LeyChile no entregan los actos de diciembre en HTML estático consultado (ediciones por fecha no expuestas y buscador como SPA), por lo que los casos nuevos quedan `corroborado`/`verificado` según corresponda y no `verificado_oficial` hasta localizar el acto individualizado con revisión humana. Sin push ni publicación (modo local).

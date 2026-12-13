@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "reviewedAt": "2026-11-22T19:08:46Z",
+  "reviewedAt": "2026-12-13T12:00:00Z",
   "signals": [
     {
       "signal_id": "signal-384524ac78c8c703cac0d21e",
@@ -31,7 +31,7 @@
         }
       ],
       "reviewed_at": "2026-11-22T19:08:46Z",
-      "review_note": "El comunicado solicita la renuncia; no indica su aceptación ni fecha efectiva. El documento sanitario localizado alude al nombramiento, no a su cese."
+      "review_note": "El comunicado solicita la renuncia; no indica su aceptación ni fecha efectiva. El documento sanitario localizado alude al nombramiento, no a su cese. Revisión en fuentes oficiales el 13-12-2026: no se localizó un acto de cese individualizado en los índices oficiales consultados; se mantiene en confirmación."
     },
     {
       "signal_id": "signal-fabian-paez-2026-09-17",
@@ -644,7 +644,7 @@
       "ministry": "Ministerio de Salud",
       "region": "Biobío",
       "reviewed_at": "2026-11-22T19:08:46Z",
-      "review_note": "Se publican antecedentes de una carta de renuncia. BioBioChile usa una formulación futura y la noticia del día siguiente indica que las cartas no han sido formalizadas. Se mantiene pendiente la aceptación y fecha efectiva.",
+      "review_note": "Se publican antecedentes de una carta de renuncia. BioBioChile usa una formulación futura y la noticia del día siguiente indica que las cartas no han sido formalizadas. Se mantiene pendiente la aceptación y fecha efectiva. Revisión en fuentes oficiales el 13-12-2026: no se localizó un acto de aceptación o formalización individualizado en los índices oficiales consultados; se mantiene en confirmación.",
       "related_sources": [
         {
           "source_id": "biobio",
@@ -707,6 +707,165 @@
       "region": "Antofagasta",
       "reviewed_at": "2026-11-22T19:08:46Z",
       "review_note": "Cambio21 menciona un nombramiento no concretado y anota 20 de abril. No se localizó un acto de retiro ni corroboración primaria independiente. La nota de SoyChile sólo informa la asunción del sucesor y no acredita un cese de Bravo. Se incorpora como reporte pendiente, sin fecha efectiva acreditada."
+    },
+    {
+      "fase": "anunciado",
+      "last_seen_at": "2026-12-04T12:00:00Z",
+      "related_sources": [
+        {
+          "source_id": "biobio",
+          "source_label": "Radio Biobío",
+          "source_tier": "press",
+          "title": "Presidente Kast remueve a Iván Poduje del Minvu tras nueva polémica con la Dipres",
+          "url": "https://www.biobiochile.cl/noticias/nacional/chile/2026/12/04/presidente-kast-remueve-a-ivan-poduje-del-minvu-tras-nueva-polemica-con-la-dipres.shtml",
+          "date": "2026-12-04"
+        }
+      ],
+      "reviewed_at": "2026-12-13T12:00:00Z",
+      "signal_id": "signal-ivan-poduje-2026-12-04",
+      "source_id": "biobio",
+      "source_label": "Radio Biobío",
+      "source_tier": "press",
+      "title": "Presidente Kast remueve a Iván Poduje del Minvu tras nueva polémica con la Dipres",
+      "url": "https://www.biobiochile.cl/noticias/nacional/chile/2026/12/04/presidente-kast-remueve-a-ivan-poduje-del-minvu-tras-nueva-polemica-con-la-dipres.shtml",
+      "date": "2026-12-04",
+      "effective_date": "2026-12-04",
+      "summary": "El Presidente le pidió la renuncia tras criticar públicamente las cifras de ejecución presupuestaria de la Dipres y a su director, José Pablo Gómez. Lo reemplaza Guillermo Rolando.",
+      "detected_at": "2026-12-04T12:00:00Z",
+      "status": "corroborado",
+      "tipo": "remocion",
+      "person_name": "Iván Poduje",
+      "role": "Ministro de Vivienda y Urbanismo",
+      "ministry": "Ministerio de Vivienda y Urbanismo",
+      "region": "Nacional",
+      "review_note": "Remoción del 04-12-2026 informada por prensa con reemplazo oficializado por el Minvu el 09-12-2026 (Guillermo Rolando). En la revisión en fuentes oficiales del 13-12-2026 no se localizó el acto individualizado de cese en los índices consultados (gob.cl y Diario Oficial); por eso se mantiene corroborado y no verificado_oficial."
+    },
+    {
+      "fase": "anunciado",
+      "last_seen_at": "2026-12-09T12:00:00Z",
+      "related_sources": [
+        {
+          "source_id": "the-clinic",
+          "source_label": "The Clinic",
+          "source_tier": "press",
+          "title": "Natalia Aguilar deja la subsecretaría de Vivienda y asume en la Segegob",
+          "url": "https://www.theclinic.cl/2026/12/10/filtraciones-fallas-constructivas-y-conflictos-judiciales-los-cuestionamientos-que-arrastra-oval-la-empresa-donde-trabajo-juana-nazal-que-evito-que-llegara-al-minvu/",
+          "date": "2026-12-09"
+        }
+      ],
+      "reviewed_at": "2026-12-13T12:00:00Z",
+      "signal_id": "signal-natalia-aguilar-2026-12-09",
+      "source_id": "the-clinic",
+      "source_label": "The Clinic",
+      "source_tier": "press",
+      "title": "Natalia Aguilar deja la subsecretaría de Vivienda y asume en la Segegob",
+      "url": "https://www.theclinic.cl/2026/12/10/filtraciones-fallas-constructivas-y-conflictos-judiciales-los-cuestionamientos-que-arrastra-oval-la-empresa-donde-trabajo-juana-nazal-que-evito-que-llegara-al-minvu/",
+      "date": "2026-12-09",
+      "effective_date": "2026-12-09",
+      "summary": "Cambio de puesto: removida de Vivienda, donde era subsecretaria y subrogaba la cartera tras la salida de Poduje, asumió como subsecretaria de la Segegob, vacante tras el ascenso de Gonzalo Arenas a ministro. Su reemplazante informada en Vivienda, Juana Nazal, no llegó a asumir.",
+      "detected_at": "2026-12-09T12:00:00Z",
+      "status": "corroborado",
+      "tipo": "cambio-puesto",
+      "person_name": "Natalia Aguilar",
+      "role": "Subsecretaria de Vivienda y Urbanismo",
+      "ministry": "Ministerio de Vivienda y Urbanismo",
+      "region": "Nacional",
+      "review_note": "Cambio de puesto del 09-12-2026 informado por prensa. Juana Nazal nunca fue oficializada para Vivienda, por lo que no se cuenta como movimiento. Sin acto individualizado localizado en la revisión oficial del 13-12-2026; se mantiene corroborado."
+    },
+    {
+      "fase": "anunciado",
+      "last_seen_at": "2026-12-04T12:00:00Z",
+      "related_sources": [
+        {
+          "source_id": "diario-concepcion",
+          "source_label": "Diario Concepción",
+          "source_tier": "press",
+          "title": "Juan Pablo Mellado asume como delegado presidencial regional del Biobío",
+          "url": "https://www.diarioconcepcion.cl/politica/2026/12/04/juan-pablo-mellado-delegado-presidencial-biobio.html",
+          "date": "2026-12-04"
+        }
+      ],
+      "reviewed_at": "2026-12-13T12:00:00Z",
+      "signal_id": "signal-juan-pablo-mellado-2026-12-04",
+      "source_id": "diario-concepcion",
+      "source_label": "Diario Concepción",
+      "source_tier": "press",
+      "title": "Juan Pablo Mellado asume como delegado presidencial regional del Biobío",
+      "url": "https://www.diarioconcepcion.cl/politica/2026/12/04/juan-pablo-mellado-delegado-presidencial-biobio.html",
+      "date": "2026-12-04",
+      "effective_date": "2026-12-04",
+      "summary": "Cambio de puesto: dejó la delegación presidencial provincial para asumir como delegado presidencial regional del Biobío, cargo que subrogaba desde el 30 de octubre.",
+      "detected_at": "2026-12-04T12:00:00Z",
+      "status": "corroborado",
+      "tipo": "cambio-puesto",
+      "person_name": "Juan Pablo Mellado",
+      "role": "Delegado Presidencial Provincial",
+      "ministry": "Ministerio del Interior y Seguridad Pública",
+      "region": "Biobío",
+      "review_note": "Cambio de puesto del 04-12-2026 informado por prensa regional. Su rol de salida es la delegación provincial; la regional la subrogaba desde la salida de Julio Anativia (30-10-2026). Sin acto individualizado localizado el 13-12-2026; se mantiene corroborado."
+    },
+    {
+      "fase": "anunciado",
+      "last_seen_at": "2026-12-02T12:00:00Z",
+      "related_sources": [
+        {
+          "source_id": "frontera-norte",
+          "source_label": "FronteraNorte",
+          "source_tier": "press",
+          "title": "Francisco Meza asume por tercera vez la dirección del Serviu de Arica y Parinacota tras concurso de Alta Dirección Pública",
+          "url": "https://www.fronteranorte.cl/2026/12/06/francisco-meza-asume-por-tercera-vez-la-direccion-del-serviu-arica-y-parinacota-tras-concurso-de-alta-direccion-publica/",
+          "date": "2026-12-02"
+        }
+      ],
+      "reviewed_at": "2026-12-13T12:00:00Z",
+      "signal_id": "signal-francisco-meza-2026-12-02",
+      "source_id": "frontera-norte",
+      "source_label": "FronteraNorte",
+      "source_tier": "press",
+      "title": "Francisco Meza asume por tercera vez la dirección del Serviu de Arica y Parinacota tras concurso de Alta Dirección Pública",
+      "url": "https://www.fronteranorte.cl/2026/12/06/francisco-meza-asume-por-tercera-vez-la-direccion-del-serviu-arica-y-parinacota-tras-concurso-de-alta-direccion-publica/",
+      "date": "2026-12-02",
+      "effective_date": "2026-12-02",
+      "summary": "Cambio de puesto: dejó la Seremi de Vivienda de Arica y Parinacota para asumir como director regional del Serviu, nombrado vía Alta Dirección Pública.",
+      "detected_at": "2026-12-02T12:00:00Z",
+      "status": "corroborado",
+      "tipo": "cambio-puesto",
+      "person_name": "Francisco Meza",
+      "role": "Seremi de Vivienda y Urbanismo",
+      "ministry": "Ministerio de Vivienda y Urbanismo",
+      "region": "Arica y Parinacota",
+      "review_note": "Cambio de puesto del 02-12-2026 informado por prensa regional a partir del concurso de Alta Dirección Pública. Sin acto de cese individualizado localizado el 13-12-2026; se mantiene corroborado."
+    },
+    {
+      "fase": "anunciado",
+      "last_seen_at": "2026-12-09T12:00:00Z",
+      "related_sources": [
+        {
+          "source_id": "minvu",
+          "source_label": "Ministerio de Vivienda y Urbanismo",
+          "source_tier": "official",
+          "title": "Presidente José Antonio Kast nombra ministro de Vivienda y Urbanismo a Guillermo Rolando",
+          "url": "https://www.minvu.gob.cl/noticia/presidente-jose-antonio-kast-nombra-ministro-de-vivienda-y-urbanismo-a-guillermo-rolando/",
+          "date": "2026-12-09"
+        }
+      ],
+      "reviewed_at": "2026-12-13T12:00:00Z",
+      "signal_id": "signal-guillermo-rolando-2026-12-09",
+      "source_id": "minvu",
+      "source_label": "Ministerio de Vivienda y Urbanismo",
+      "source_tier": "official",
+      "title": "Presidente José Antonio Kast nombra ministro de Vivienda y Urbanismo a Guillermo Rolando",
+      "url": "https://www.minvu.gob.cl/noticia/presidente-jose-antonio-kast-nombra-ministro-de-vivienda-y-urbanismo-a-guillermo-rolando/",
+      "date": "2026-12-09",
+      "summary": "Comunicado del Minvu del 09-12-2026 que informa el nombramiento de Guillermo Rolando como ministro de Vivienda y Urbanismo. El ingeniero civil y magíster en Políticas Públicas de la Universidad de Harvard fue subsecretario de Vivienda y Urbanismo (2018-2022).",
+      "detected_at": "2026-12-09T12:00:00Z",
+      "status": "verificado",
+      "tipo": "nombramiento",
+      "person_name": "Guillermo Rolando",
+      "role": "Ministro de Vivienda y Urbanismo",
+      "ministry": "Ministerio de Vivienda y Urbanismo",
+      "region": "Nacional",
+      "review_note": "Nombramiento entrante acreditado con comunicado institucional del Minvu (09-12-2026). Es respaldo institucional revisado, no acto legal individualizado: por eso verificado y no verificado_oficial. No es una salida comparable; se conserva como anuncio entrante separado, igual que Josefina Soto."
     }
   ],
   "movements": [
