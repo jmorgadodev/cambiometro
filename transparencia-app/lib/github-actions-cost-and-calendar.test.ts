@@ -79,7 +79,7 @@ describe("Protección de Costo GitHub Actions + Calendario ETL Oficial", () => {
       "etl-daily.yml": "0 7 * * *",
       "etl-camara-votaciones.yml": "15 7 * * *",
       "etl-personal-apoyo.yml": null, // extraction local-only: la fuente bloquea GitHub-hosted
-      "etl-personal-apoyo-senado.yml": "30 7 * * *",
+      "etl-personal-apoyo-senado.yml": null, // local-only diario: senado.cl bloquea GitHub-hosted (incluso con navegador)
       "etl-chilecompra.yml": null,
       "etl-infolobby-scheduled.yml": null,
       "etl-contraloria.yml": null,

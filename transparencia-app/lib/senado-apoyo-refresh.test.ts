@@ -32,9 +32,13 @@ describe("actualización diaria de apoyo Senado sin publicaciones vacías", () =
     expect(() => shouldRefreshPersonalApoyo(jobs("failure"))).toThrow();
     expect(() => shouldRefreshPersonalApoyo([])).toThrow();
   });
-  it("revisa a diario y bloquea ambos publicadores cuando no cambia contenido", () => {
+  it("revisa a diario en local y bloquea ambos publicadores cuando no cambia contenido", () => {
     const workflow = readFileSync(resolve("..", ".github/workflows/etl-personal-apoyo-senado.yml"), "utf8");
-    expect(workflow).toContain('cron: "30 7 * * *"');
+    expect(workflow).not.toMatch(/^\s+schedule:/m);
+    expect(workflow).toContain("workflow_dispatch:");
+    const localRunner = readFileSync("scripts/etl-personal-apoyo-senado-local.mjs", "utf8");
+    expect(localRunner).toContain('"--source", "senado"');
+    expect(readFileSync("scripts/etl-personal-apoyo.mjs", "utf8")).toContain("browserFetch: fetchSenadoViaBrowser");
     expect(workflow).toContain("compare-personal-apoyo-candidate.mjs");
     expect(workflow.match(/steps\.changes\.outputs\.changed == 'true'/g)).toHaveLength(2);
     expect(workflow).toContain("--skip-d1");
