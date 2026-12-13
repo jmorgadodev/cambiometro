@@ -5,8 +5,9 @@ import {ACTIVE_MODULES,CONSTRUCTION_MODULES,activeModuleForPath} from "./site-mo
 
 describe("alcance público y avances consultables",()=>{
   it("incorpora Dashboard tras Metodología y conserva las demás áreas",()=>{
-    expect(ACTIVE_MODULES.map(item=>item.label)).toEqual(["Cámara","Partidos","Votaciones","Movimientos","Metodología","Dashboard"]);
+    expect(ACTIVE_MODULES.map(item=>item.label)).toEqual(["Cámara","Partidos","Votaciones","Movimientos","Metodología","Dashboard","Municipalidades"]);
     expect(new Set([...ACTIVE_MODULES,...CONSTRUCTION_MODULES].map(item=>item.href)).size).toBe(20);
+    expect(activeModuleForPath("/municipalidades/maipu/")?.id).toBe("municipalidades");
     expect(activeModuleForPath("/dashboard/parlamentario/")?.id).toBe("dashboard");
     expect(activeModuleForPath("/politico/alguien/")?.id).toBe("camara");
     expect(activeModuleForPath("/votaciones/proyectos/")?.id).toBe("votaciones");

@@ -7,7 +7,7 @@ import MunicipalidadesExplorerClient from "@/components/municipalidades/Municipa
 
 export const metadata: Metadata = {
   title: "Directorio de Municipalidades de Chile — Presupuestos SINIM, Dotación CPLT y Alcaldes | El Cambiómetro",
-  description: "Explorador oficial de las 346 municipalidades de Chile: presupuestos vigentes SINIM, gasto en personal, sueldos de alcaldes, dependencia FCM, concejos municipales SERVEL 2024 y compras públicas OCDS.",
+  description: "Explorador oficial de las 345 municipalidades que administran las 346 comunas de Chile: presupuestos vigentes SINIM, gasto en personal, sueldos de alcaldes, dependencia FCM, concejos municipales SERVEL 2024 y compras públicas OCDS.",
   alternates: { canonical: "/municipalidades" },
   openGraph: {
     title: "Directorio de Municipalidades de Chile — El Cambiómetro",
@@ -64,9 +64,9 @@ export default function MunicipalidadesPage() {
               letterSpacing: "-0.02em",
             }}
           >
-            Directorio de las 346 Municipalidades
+            Directorio de Municipalidades de Chile
           </h1>
-          <p style={{ color: "var(--text-2)" }}>Cargando catálogo oficial de 346 comunas...</p>
+          <p style={{ color: "var(--text-2)" }}>Cargando catálogo oficial de las 346 comunas...</p>
         </div>
       }
     >

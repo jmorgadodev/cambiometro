@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { constructionRobots, constructionHeaderRules, isConstructionRoute } from "../scripts/seo-publication-scope.mjs";
 describe("SEO de áreas en construcción", () => {
   it("cubre URLs raíz y fichas profundas sin bloquear nombres parecidos o las fichas activas", () => {
-    expect(isConstructionRoute("/municipalidades/maipu/?q=a")).toBe(true);
+    expect(isConstructionRoute("/municipalidades/maipu/?q=a")).toBe(false);
     expect(isConstructionRoute("/personas")).toBe(true);
     expect(isConstructionRoute("/personas-extra")).toBe(false);
     expect(isConstructionRoute("/politico/carlos-bianchi-chelech/")).toBe(false);
@@ -14,7 +14,8 @@ describe("SEO de áreas en construcción", () => {
     }
   });
   it("publica el bloqueo también en headers HTTP de raíz y descendientes", () => {
-    expect(constructionHeaderRules()).toContain("/municipalidades/*\n  X-Robots-Tag: noindex, follow");
+    expect(constructionHeaderRules()).toContain("/personas/*\n  X-Robots-Tag: noindex, follow");
+    expect(constructionHeaderRules()).not.toContain("/municipalidades");
     expect(constructionHeaderRules()).not.toContain("/politico");
   });
 });

@@ -366,7 +366,7 @@ export default function MunicipalidadesExplorerClient({
                   letterSpacing: "-0.02em",
                 }}
               >
-                Directorio de las 346 Municipalidades
+                Directorio de Municipalidades de Chile
               </h1>
 
               <p
@@ -381,7 +381,7 @@ export default function MunicipalidadesExplorerClient({
                 Monitoreo oficial de presupuestos vigentes SINIM, nóminas de
                 personal CPLT, sueldos de alcaldes, dependencia del Fondo Común
                 Municipal (FCM), concejos SERVEL 2024 y compras públicas OCDS en
-                todo Chile.
+                todo Chile. Las 345 municipalidades administran las 346 comunas del país.
               </p>
             </div>
 
