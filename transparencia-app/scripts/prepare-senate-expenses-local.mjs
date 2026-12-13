@@ -4,6 +4,7 @@ import { buildReleaseSet } from "./release-set.mjs";
 import { sha256Buffer, resolveSafeStaticPath } from "./static-site-inputs.mjs";
 import { readExpensePeriodArtifacts } from "./expense-release.mjs";
 import { discoverSenatePublishedPeriods, fetchSenateOperationalExpenses } from "./etl/connectors/senado.mjs";
+import { fetchSenadoViaBrowser, closeSenadoBrowser } from "./etl/senado-browser.mjs";
 import { selectSenateExpensePeriods } from "./etl/expense-window.mjs";
 import { prepareExpenseCandidate } from "./etl/expense-candidate.mjs";
 import { expenseCandidateDirectory, writeExpenseCandidateArtifacts } from "./prepare-expense-candidate.mjs";
@@ -35,13 +36,18 @@ export async function main(args = process.argv.slice(2)) {
   // The subset may be deliberately older than the canonical monthly shards.
   const baseline = readExpensePeriodArtifacts(root)?.sources.find(source => source.sourceId === "gastos_senado")?.subset;
   if (!baseline) throw new Error("SENATE_PREPARE_MONTHLY_BASELINE_REQUIRED");
-  const published = await discoverSenatePublishedPeriods();
-  const periods = selectSenateExpensePeriods(published, { latest: published.at(-1), fullHistory: options.has("--full-history") });
-  const observations = [];
-  for (const period of periods) {
-    const observed = await fetchSenateOperationalExpenses(period);
-    observations.push(observed);
-    console.log(JSON.stringify({ period: observed.period, records: observed.records.length }));
+  let observations;
+  try {
+    const published = await discoverSenatePublishedPeriods({ browserFetch: fetchSenadoViaBrowser });
+    const periods = selectSenateExpensePeriods(published, { latest: published.at(-1), fullHistory: options.has("--full-history") });
+    observations = [];
+    for (const period of periods) {
+      const observed = await fetchSenateOperationalExpenses({ ...period, browserFetch: fetchSenadoViaBrowser });
+      observations.push(observed);
+      console.log(JSON.stringify({ period: observed.period, records: observed.records.length }));
+    }
+  } finally {
+    await closeSenadoBrowser();
   }
   const incoming = observations.flatMap(month => month.records.map(row => ({
     id: `${row.period}-${row.id}`, nombre: row.person.name, periodo: row.period, fecha: row.fecha,

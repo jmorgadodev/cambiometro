@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { expenseRuntimeEnvironment, chileExpenseSchedule } from "./etl-expenses-local.mjs";
 import { loadCanonicalExpenseBaseline } from "./etl/canonical-expense-baseline.mjs";
 import { discoverSenatePublishedPeriods, fetchSenateOperationalExpenses } from "./etl/connectors/senado.mjs";
+import { fetchSenadoViaBrowser, closeSenadoBrowser } from "./etl/senado-browser.mjs";
 import { selectSenateExpensePeriods } from "./etl/expense-window.mjs";
 import { prepareExpenseCandidate } from "./etl/expense-candidate.mjs";
 import { writeExpenseCandidateArtifacts } from "./prepare-expense-candidate.mjs";
@@ -33,12 +34,17 @@ export async function main() {
   }
   const manifest = JSON.parse(await read("projections/static-site-v1/manifest.json"));
   const baseline = await loadCanonicalExpenseBaseline(manifest, "gastos_senado", file => read(file.key));
-  const published = await discoverSenatePublishedPeriods();
-  const periods = selectSenateExpensePeriods(published, { latest: published.at(-1), fullHistory: process.argv.includes("--full-history") });
-  const observations = [];
-  for (const period of periods) {
-    const observed = await fetchSenateOperationalExpenses(period); observations.push(observed);
-    console.log(JSON.stringify({ period: observed.period, records: observed.records.length }));
+  let observations;
+  try {
+    const published = await discoverSenatePublishedPeriods({ browserFetch: fetchSenadoViaBrowser });
+    const periods = selectSenateExpensePeriods(published, { latest: published.at(-1), fullHistory: process.argv.includes("--full-history") });
+    observations = [];
+    for (const period of periods) {
+      const observed = await fetchSenateOperationalExpenses({ ...period, browserFetch: fetchSenadoViaBrowser }); observations.push(observed);
+      console.log(JSON.stringify({ period: observed.period, records: observed.records.length }));
+    }
+  } finally {
+    await closeSenadoBrowser();
   }
   const incoming = observations.flatMap(month => month.records.map(row => ({ id: `${row.period}-${row.id}`, nombre: row.person.name, periodo: row.period, fecha: row.fecha, item: row.title, monto_clp: row.monto_clp, url: row.url, fuente: row.fuente })));
   const result = prepareExpenseCandidate({ baseline, incoming, scope: { sourceId: "gastos_senado", complete: true, periods: observations.map(m => m.period) } });

@@ -64,6 +64,7 @@ export async function fetchSenadoSupportPage(url, {
   attempts = DEFAULT_ATTEMPTS,
   wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   timeoutMs = 20_000,
+  browserFetch = null,
 } = {}) {
   let lastCode = "UNKNOWN";
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
@@ -89,6 +90,15 @@ export async function fetchSenadoSupportPage(url, {
       if (attempt === attempts) break;
     }
     await wait(Math.min(500 * (2 ** (attempt - 1)), 2_000));
+  }
+  // Cloudflare bloquea el fetch directo (403/desafío) desde runners y desde
+  // la máquina local; la sesión de navegador real es el respaldo operativo.
+  if (browserFetch) {
+    const viaBrowser = await browserFetch(url).catch((error) => ({ status: 0, body: "", error }));
+    if (viaBrowser.status >= 200 && viaBrowser.status < 300) {
+      return parseSenadoSupportPage(viaBrowser.body);
+    }
+    lastCode = `HTTP_${viaBrowser.status || "BROWSER"}`;
   }
   throw new Error(`SENADO_SUPPORT_FETCH_FAILED: ${lastCode}`);
 }

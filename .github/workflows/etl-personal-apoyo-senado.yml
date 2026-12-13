@@ -37,6 +37,11 @@ jobs:
         working-directory: transparencia-app
         run: npm ci
 
+      - name: Instalar Chromium para la sesión del Senado
+        if: inputs.verify_release_only != true
+        working-directory: transparencia-app
+        run: npx playwright install --with-deps chromium
+
       - name: Exigir credenciales de datos
         shell: bash
         env:

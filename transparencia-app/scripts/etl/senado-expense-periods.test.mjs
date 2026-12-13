@@ -69,6 +69,17 @@ describe("discoverSenatePublishedPeriods", () => {
     expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
 
+  it("falls back to the browser session when the API answers 403", async () => {
+    const fetchImpl = vi.fn(async () => new Response("<!doctype html>Just a moment...", { status: 403 }));
+    const body = JSON.stringify({
+      data: { data: [{ attributes: { ano: 2026, mes: 7 } }], meta: { pagination: { pageCount: 1 } } },
+    });
+    const browserFetch = vi.fn(async () => ({ status: 200, body }));
+
+    await expect(discoverSenatePublishedPeriods({ fetchImpl, browserFetch })).resolves.toEqual([period(2026, 7)]);
+    expect(browserFetch).toHaveBeenCalledTimes(1);
+  });
+
   it("fails closed when the published-period response has an invalid period", async () => {
     const fetchImpl = vi.fn(async () => new Response(JSON.stringify({
       data: { data: [{ attributes: { ano: 2026, mes: 13 } }], meta: { pagination: { pageCount: 1 } } },

@@ -173,7 +173,7 @@ describe("publicación del personal de apoyo", () => {
     it(`${workflowFile} permite comprobar el baseline sin extraer ni publicar datos`, () => {
       const workflow = readFileSync(resolve("..", ".github", "workflows", workflowFile), "utf8");
       expect(workflow).toContain("verify_release_only:");
-      expect(workflow.match(/if: inputs\.verify_release_only != true/g)).toHaveLength(3);
+      expect(workflow.match(/if: inputs\.verify_release_only != true/g)).toHaveLength(workflowFile.includes("senado") ? 4 : 3);
       expect(workflow).toContain("if: always() && inputs.verify_release_only != true");
     });
   }
