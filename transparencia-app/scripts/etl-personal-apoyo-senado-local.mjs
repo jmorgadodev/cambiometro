@@ -8,7 +8,13 @@ import { parsePersonalApoyoStaticPublicationResult, personalApoyoContentChecksum
 import { requireCloudflareDataCredentials } from "./etl/ci-env.mjs";
 import { selectCamaraAdvisoriesCredentials } from "./etl/camara-local-auth.mjs";
 
-const APP_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
+// La tarea programada ejecuta una copia en ~/.cambiometro (fuera de todo
+// checkout); el código ETL real se resuelve siempre desde el canónico.
+const CANONICAL_APP = "C:/Users/jorge/Proyectos/cambiometro-public/transparencia-app";
+const APP_ROOT = existsSync(join(CANONICAL_APP, "scripts", "etl-personal-apoyo-senado-local.mjs"))
+  ? CANONICAL_APP
+  : resolve(SCRIPT_DIR, "..");
 const REPO_ROOT = resolve(APP_ROOT, "..");
 const RUNTIME_BASE = resolve(homedir(), ".cambiometro", "personal-apoyo-senado");
 const BUCKET = "transparencia-public-data";
