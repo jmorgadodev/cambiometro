@@ -29,6 +29,10 @@ function sessionPage() {
   return sessionPromise;
 }
 
+async function waitForChallenge(page) {
+  await page.waitForFunction(() => !/Just a moment/i.test(document.title), null, { timeout: 30_000 }).catch(() => {});
+}
+
 /** Fetch dentro del contexto del navegador del Senado; devuelve { status, body }. */
 export async function fetchSenadoViaBrowser(url) {
   const { page } = await sessionPage();
@@ -39,6 +43,20 @@ export async function fetchSenadoViaBrowser(url) {
     });
     return { status: response.status, body: await response.text() };
   }, { u: String(url) });
+}
+
+/**
+ * Texto crudo de una URL del Senado navegando primero a su origen: el fetch
+ * posterior es mismo-origen y conserva XML/JSON sin la envoltura del visor.
+ */
+export async function senadoTextViaBrowser(url) {
+  const { page } = await sessionPage();
+  await page.goto(String(url), { waitUntil: "domcontentloaded", timeout: 60_000 });
+  await waitForChallenge(page);
+  return page.evaluate(async (u) => {
+    const response = await fetch(u, { signal: AbortSignal.timeout(60_000) });
+    return { status: response.status, body: await response.text() };
+  }, String(url));
 }
 
 /** HTML renderizado de una página del Senado tras superar el desafío. */

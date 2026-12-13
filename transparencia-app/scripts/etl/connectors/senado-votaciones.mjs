@@ -61,13 +61,23 @@ function parseSessionList(xml, desde) {
   return sessions.sort((a, b) => a.fecha.localeCompare(b.fecha));
 }
 
-async function fetchJson(url, intentos = 3) {
+async function fetchJson(url, intentos = 3, browserTextFetch = null) {
   for (let intento = 1; intento <= intentos; intento += 1) {
     try {
       const response = await fetch(url, {
         headers: { "User-Agent": USER_AGENT },
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
+      if (browserTextFetch && (response.status === 403 || response.status === 429)) {
+        const viaBrowser = await browserTextFetch(url).catch(() => null);
+        if (viaBrowser && viaBrowser.status >= 200 && viaBrowser.status < 300) {
+          try {
+            return JSON.parse(viaBrowser.body);
+          } catch {
+            throw new Error("SENADO_VOTES_INVALID_JSON_VIA_BROWSER");
+          }
+        }
+      }
       if (!response.ok) throw new Error(`HTTP ${response.status} → ${url}`);
       return response.json();
     } catch (error) {
@@ -77,8 +87,8 @@ async function fetchJson(url, intentos = 3) {
   }
 }
 
-async function fetchVotacionesDeSesion(sesionId) {
-  const payload = await fetchJson(`${API_BASE}/api/votes?id_sesion=${encodeURIComponent(sesionId)}&limit=100`);
+async function fetchVotacionesDeSesion(sesionId, browserTextFetch = null) {
+  const payload = await fetchJson(`${API_BASE}/api/votes?id_sesion=${encodeURIComponent(sesionId)}&limit=100`, 3, browserTextFetch);
   // Official special sessions without votes return an empty string and total 0.
   if (payload?.status === "ok" && payload?.data?.total === 0 && payload.data.data === "") return [];
   if (!Array.isArray(payload?.data?.data)) throw new Error("SENADO_VOTES_SCHEMA");
@@ -88,8 +98,8 @@ async function fetchVotacionesDeSesion(sesionId) {
   return payload.data.data;
 }
 
-async function fetchAsistenciaDeSesion(sesionId) {
-  const payload = await fetchJson(`${API_BASE}/api/sessions/attendance?id_sesion=${encodeURIComponent(sesionId)}`);
+async function fetchAsistenciaDeSesion(sesionId, browserTextFetch = null) {
+  const payload = await fetchJson(`${API_BASE}/api/sessions/attendance?id_sesion=${encodeURIComponent(sesionId)}`, 3, browserTextFetch);
   if (!Array.isArray(payload?.data?.DATA)) throw new Error("SENADO_ATTENDANCE_SCHEMA");
   return payload.data.DATA;
 }
@@ -123,13 +133,23 @@ function buildVoto(member, opcion) {
  * Descarga todas las votaciones de la legislatura indicada desde `desde` (YYYY-MM-DD)
  * hasta `to` (YYYY-MM-DD, inclusive), conservando los votos publicados aunque falte asistencia.
  */
-export async function fetchVotacionesSenado({ legislatura = 374, desde, to, existingVoteIds = [] }) {
-  const response = await fetch(`${SESIONES_URL}?legislatura=${encodeURIComponent(legislatura)}`, {
+export async function fetchVotacionesSenado({ legislatura = 374, desde, to, existingVoteIds = [], browserTextFetch = null }) {
+  const sesionesUrl = `${SESIONES_URL}?legislatura=${encodeURIComponent(legislatura)}`;
+  const response = await fetch(sesionesUrl, {
     headers: { "User-Agent": USER_AGENT },
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
-  if (!response.ok) throw new Error(`Sesiones del Senado HTTP ${response.status}`);
-  const xml = await response.text();
+  let xml;
+  if (!response.ok && browserTextFetch && (response.status === 403 || response.status === 429)) {
+    const viaBrowser = await browserTextFetch(sesionesUrl).catch(() => null);
+    if (!viaBrowser || viaBrowser.status < 200 || viaBrowser.status >= 300) {
+      throw new Error(`Sesiones del Senado HTTP ${response.status}`);
+    }
+    xml = viaBrowser.body;
+  } else {
+    if (!response.ok) throw new Error(`Sesiones del Senado HTTP ${response.status}`);
+    xml = await response.text();
+  }
   if (!/<sesiones\b[^>]*>[\s\S]*<\/sesiones>/.test(xml)) throw new Error("SENADO_SESSION_SCHEMA");
   const sessions = parseSessionList(xml, desde);
   const seen = new Set();
@@ -140,7 +160,7 @@ export async function fetchVotacionesSenado({ legislatura = 374, desde, to, exis
   for (const session of sessions) {
     if (session.fecha > (to ?? "9999-12-31")) continue;
     try {
-      const votaciones = await fetchVotacionesDeSesion(session.id);
+      const votaciones = await fetchVotacionesDeSesion(session.id, browserTextFetch);
       if (!votaciones.length) continue;
 
       // The ETL runs with an overlap window. If every vote in a session already
@@ -152,7 +172,7 @@ export async function fetchVotacionesSenado({ legislatura = 374, desde, to, exis
       let asistencia = [];
       let nominalCompleteness = "reported_votes_only";
       try {
-        const roster = await fetchAsistenciaDeSesion(session.id);
+        const roster = await fetchAsistenciaDeSesion(session.id, browserTextFetch);
         const hasIdentifiedRoster = roster.length > 0 && roster.every((member) => memberId(member) && fullName(member));
         if (hasIdentifiedRoster) {
           asistencia = roster;

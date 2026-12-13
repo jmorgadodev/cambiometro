@@ -29,6 +29,29 @@ it("conserva PAREO como una categoría distinta de dispensado", async () => {
   expect(row.votos).toEqual([{ id: "sen-003", nombre: "Senador Pareado", opcion_valor: "PAREO", opcion: "Pareo" }]);
 });
 
+it("recupera sesiones y APIs vía navegador cuando el fetch directo recibe 403", async () => {
+  vi.stubGlobal("fetch", async () => new Response("<!doctype html>Just a moment...", { status: 403 }));
+  const browserTextFetch = async (url) => {
+    const u = new URL(String(url));
+    if (u.hostname === "tramitacion.senado.cl") {
+      return { status: 200, body: "<sesiones><sesion><SESIID>10295</SESIID><FECHAINICIO>Viernes 9 de Octubre de 2026 15:00</FECHAINICIO></sesion></sesiones>" };
+    }
+    if (u.pathname === "/api/votes") {
+      return { status: 200, body: JSON.stringify({ status: "ok", data: { total: 1, data: [{
+        ID_VOTACION: 11502, FECHA_VOTACION: "09-10-2026 16:00:00", SI: 0, NO: 0, ABS: 0,
+        VOTACIONES: { SI: [], NO: [], ABS: [], PAREO: [{ ID_PARLAMENTARIO: "sen-003", NOMBRE: "Senador Pareado" }], NP: [] },
+      }] } }) };
+    }
+    if (u.pathname === "/api/sessions/attendance") {
+      return { status: 200, body: JSON.stringify({ status: "ok", data: { DATA: [] } }) };
+    }
+    throw new Error(`Unexpected URL: ${url}`);
+  };
+
+  const [row] = await fetchVotacionesSenado({ desde: "2026-10-09", to: "2026-10-09", browserTextFetch });
+  expect(row.votos).toEqual([{ id: "sen-003", nombre: "Senador Pareado", opcion_valor: "PAREO", opcion: "Pareo" }]);
+});
+
 it("solicita el límite explícito y no omite votos cuando la API pagina por defecto", async () => {
   const voteRows = Array.from({ length: 13 }, (_, index) => ({
     ID_VOTACION: 11400 + index,

@@ -20,6 +20,7 @@ import {
   fetchSenateOperationalExpenses,
 } from "./etl/connectors/senado.mjs";
 import { existingSenateVoteIdsFromProjection, fetchSenateVotesByDateRange } from "./etl/senado-votaciones-release.mjs";
+import { senadoTextViaBrowser, closeSenadoBrowser } from "./etl/senado-browser.mjs";
 import { assertSuccessfulRun } from "./etl/validation.mjs";
 import { readJsonIfPresent, writeFileAtomic } from "./etl/safe-file.mjs";
 import { mergeRecordsById } from "./etl/history.mjs";
@@ -355,8 +356,10 @@ async function main() {
       from: options.from,
       to: options.to,
       existingVoteIds: [...publishedSenateVoteIds],
+      browserTextFetch: senadoTextViaBrowser,
     }),
   });
+  await closeSenadoBrowser();
   await runSource({
     key: "gastos_senado", label: "Gastos Operacionales Senado", selected: options.sources, previous, snapshot, summary,
     summaryKey: "gastos_senado_ingresados", minimum: 0,

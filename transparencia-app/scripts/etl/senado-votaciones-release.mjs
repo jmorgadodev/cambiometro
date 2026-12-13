@@ -39,10 +39,10 @@ export function existingSenateVoteIdsFromProjection(projection) {
   return [...ids];
 }
 
-export async function fetchSenateVotesByDateRange({ from, to, existingVoteIds = [], fetcher = fetchVotacionesSenado }) {
+export async function fetchSenateVotesByDateRange({ from, to, existingVoteIds = [], fetcher = fetchVotacionesSenado, browserTextFetch = null }) {
   const ranges = senateVoteRangesByLegislature(from, to);
   const batches = await Promise.all(ranges.map(({ legislatura, from: desde, to: through }) =>
-    fetcher({ legislatura, desde, to: through, existingVoteIds }),
+    fetcher({ legislatura, desde, to: through, existingVoteIds, browserTextFetch }),
   ));
   const byId = new Map();
   for (const row of batches.flat()) {
