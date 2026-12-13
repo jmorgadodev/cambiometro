@@ -19,3 +19,20 @@ La copia publicada guardada pasa SHA-256 y tamaño contra el manifiesto estátic
 59 pruebas en siete archivos, lint de los archivos cambiados y tsc --noEmit aprobados. Preparación sobre baseline verificado contra sí mismo: unchanged, sin publicación. No se ejecutó build, navegador o suite global porque no se modificó interfaz, configuración Next ni contratos de frontend.
 
 Pendientes operativos: nuevas observaciones oficiales y validación/publicación de la entrega agrupada, cuando se autorice. No repetir este diagnóstico o una extracción completa para revisar la interfaz.
+
+## Bloqueo de fuentes y respaldo por navegador — 13-12-2026
+
+Diagnóstico con logs reales:
+
+- **Personal de apoyo Senado (GitHub)**: todas las corridas diarias fallan desde el 16-10-2026 (último éxito 15-10) con `PERSONAL_APOYO_SOURCE_BLOCKED: https://www.senado.cl/transparencia/personal-de-apoyo-senadores`. La página de política y la API `web-back.senado.cl` están tras Cloudflare: responden 403 "Just a moment..." tanto desde runners como desde la máquina local con node/curl. El último release válido se conserva (fail-closed, sin datos nuevos desde octubre).
+- **Personal de apoyo Cámara (tarea local)**: la corrida programada del 07-12 falló en la primera consulta `personaldepoyo.aspx?prmId=1009` con el mismo bloqueo intermitente de Cloudflare; una corrida manual posterior (08-12) sí avanzó. Verificado el 13-12: `curl` local a esa misma URL responde 200 con la tabla real.
+- **Asesorías externas Cámara**: última corrida 18-11 con resultado 1; comparte el runtime Cámara.
+
+Corrección (rama `codex/gastos-personal-acceso-20261213`):
+
+- Nueva sesión de navegador real compartida (`scripts/etl/senado-browser.mjs`, Playwright): supera el desafío en la máquina local (verificado: API de support-staff responde 200 con datos 2026 dentro del navegador) y se usa como respaldo cuando el fetch directo recibe 403/desafío.
+- `senado-support.mjs` acepta `browserFetch` inyectable y reintenta por esa vía; `etl-personal-apoyo.mjs` pasa la sesión real a las páginas del Senado, usa el navegador para la página de política cuando curl es bloqueado y cierra la sesión al terminar el bloque.
+- `curlHtml` (Cámara) reintenta una vez tras 2 s cuando la primera consulta de sesión es bloqueada; sin cambios en validaciones ni publicación parcial.
+- El workflow diario del Senado instala Chromium (`npx playwright install --with-deps chromium`) antes del ETL.
+
+Verificación: 180 pruebas de gastos/personal/senado/cámara en verde (15 archivos), incluidas regresiones nuevas de respaldo por navegador en support y en períodos de gastos; sintaxis de los scripts tocados verificada con `node --check`. La confirmación en el runner se hace con una corrida manual tras integrar (el navegador headless local ya respondió 200).

@@ -43,6 +43,21 @@ describe("lectura paginada de personal de apoyo Senado", () => {
     expect(result.pagination.total).toBe(1);
   });
 
+  it("usa la sesión de navegador cuando el fetch directo es bloqueado (403)", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(new Response("<!doctype html>Just a moment...", { status: 403 }));
+    const browserFetch = vi.fn().mockResolvedValue({ status: 200, body: JSON.stringify(payload()) });
+
+    const result = await fetchSenadoSupportPage("https://senado.example/page", {
+      fetchImpl,
+      browserFetch,
+      wait: async () => {},
+      attempts: 1,
+    });
+
+    expect(browserFetch).toHaveBeenCalledTimes(1);
+    expect(result.pagination.total).toBe(1);
+  });
+
   it("falla con un error acotado si el origen sigue entregando HTML", async () => {
     const fetchImpl = vi.fn().mockResolvedValue(new Response("<!doctype html>blocked", {
       status: 200,

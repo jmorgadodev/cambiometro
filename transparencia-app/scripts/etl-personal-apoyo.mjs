@@ -5,6 +5,7 @@ import { externalText } from "./etl/safe-text.mjs";
 import { assertUsableOfficialResponse, isCamaraAccessBlock, isCamaraSupportMonthUnpublished, mergeCamaraOfficialProfiles, mergeCamaraOpenDataProfiles, mergePersonalApoyoDeputies, personalApoyoPeriodKey } from "./etl/personal-apoyo-publication.mjs";
 import { parseSenadoAssignmentPolicy } from "./etl/senado-assignment.mjs";
 import { assertSenadoSupportCollection, fetchSenadoSupportPage } from "./etl/senado-support.mjs";
+import { fetchSenadoViaBrowser, senadoPageHtmlViaBrowser, closeSenadoBrowser } from "./etl/senado-browser.mjs";
 import { attachCamaraStartDates, parseCamaraGeneralSupportTable } from "./etl/camara-personal-apoyo-general.mjs";
 import {
   appendCamaraRequestHeaders,
@@ -23,6 +24,10 @@ import {
 const CURL = process.platform === "win32" ? "curl.exe" : "curl";
 const CAMARA_GENERAL_SUPPORT_URL = "https://www.camara.cl/transparencia/personalapoyogral.aspx";
 
+function sleepSync(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
 function curlHtml(url, { post = false, jar = null, timeoutSeconds = 45 } = {}) {
   const args = ["-s", "--compressed", "--max-time", String(timeoutSeconds)];
   const statusMarker = "\n__PERSONAL_APOYO_HTTP_STATUS__:";
@@ -36,15 +41,25 @@ function curlHtml(url, { post = false, jar = null, timeoutSeconds = 45 } = {}) {
     }
   }
   args.push(url);
-  try {
-    const output = execFileSync(CURL, args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] });
-    const status = output.match(/\n__PERSONAL_APOYO_HTTP_STATUS__:(\d{3})$/);
-    if (!status) throw new Error(`PERSONAL_APOYO_SOURCE_HTTP_STATUS_MISSING: ${url}`);
-    return assertUsableOfficialResponse(output.slice(0, status.index), Number(status[1]), url);
-  } catch (e) {
-    if (String(e?.message ?? "").startsWith("PERSONAL_APOYO_SOURCE_")) throw e;
-    throw new Error(`curl ${e.status ?? ""}: ${String(e.stderr ?? e.message).slice(0, 200)}`);
+  // Cloudflare de la Cámara bloquea en ráfagas la primera consulta de la
+  // sesión; un reintento GET tras pausa recupera sin publicar datos parciales.
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const output = execFileSync(CURL, args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] });
+      const status = output.match(/\n__PERSONAL_APOYO_HTTP_STATUS__:(\d{3})$/);
+      if (!status) throw new Error(`PERSONAL_APOYO_SOURCE_HTTP_STATUS_MISSING: ${url}`);
+      return assertUsableOfficialResponse(output.slice(0, status.index), Number(status[1]), url);
+    } catch (e) {
+      const message = String(e?.message ?? "");
+      if (message.startsWith("PERSONAL_APOYO_SOURCE_BLOCKED:") && !post && attempt === 0) {
+        sleepSync(2_000);
+        continue;
+      }
+      if (message.startsWith("PERSONAL_APOYO_SOURCE_")) throw e;
+      throw new Error(`curl ${e.status ?? ""}: ${String(e.stderr ?? e.message).slice(0, 200)}`);
+    }
   }
+  throw new Error(`PERSONAL_APOYO_SOURCE_BLOCKED: ${url}`);
 }
 
 const html = externalText;
@@ -266,7 +281,13 @@ async function main() {
   const senatePolicyUrl = "https://www.senado.cl/transparencia/personal-de-apoyo-senadores";
   let senateAssignment = previo?.asignacion_senado_2026 ?? null;
   if (INCLUDE_SENADO) {
-    const senatePolicyHtml = curlHtml(senatePolicyUrl);
+    let senatePolicyHtml;
+    try {
+      senatePolicyHtml = curlHtml(senatePolicyUrl);
+    } catch (error) {
+      if (!isCamaraAccessBlock(error)) throw error;
+      senatePolicyHtml = assertUsableOfficialResponse(await senadoPageHtmlViaBrowser(senatePolicyUrl), 200, senatePolicyUrl);
+    }
     const senatePolicy = parseSenadoAssignmentPolicy(senatePolicyHtml);
     senateAssignment = {
       ...senatePolicy,
@@ -505,6 +526,7 @@ async function main() {
   let senadores = INCLUDE_SENADO ? {} : (previo?.senadores ?? {});
   let mesesSenado = new Set(INCLUDE_SENADO ? [] : (previo?.meses_senado_disponibles ?? []));
   if (INCLUDE_SENADO) {
+    try {
     let page = 1;
     const pageSize = 500;
     let expectedTotal = null;
@@ -512,7 +534,7 @@ async function main() {
     const senadoRows = [];
     while (true) {
       const u = `https://web-back.senado.cl/api/transparency/senator-assignments/support-staff?filters%5Bano%5D%5B%24eq%5D=2026&pagination%5BpageSize%5D=${pageSize}&pagination%5Bpage%5D=${page}`;
-      const { rows, pagination } = await fetchSenadoSupportPage(u);
+      const { rows, pagination } = await fetchSenadoSupportPage(u, { browserFetch: fetchSenadoViaBrowser });
       if (pagination.page !== page) throw new Error(`SENADO_SUPPORT_PAGE_MISMATCH: requested=${page} received=${pagination.page}`);
       if (expectedTotal === null) {
         expectedTotal = pagination.total;
@@ -544,6 +566,9 @@ async function main() {
     }
     for (const rows of Object.values(senadores)) for (const r of rows) mesesSenado.add(`${r.ano}-${String(r.mes).padStart(2, "0")}`);
     for (const rows of Object.values(senadores)) for (const r of rows) r.periodo = `${r.ano}-${String(r.mes).padStart(2, "0")}`;
+    } finally {
+      await closeSenadoBrowser();
+    }
   }
 
   if (Object.keys(senadores).length === 0 && previo?.senadores && Object.keys(previo.senadores).length > 0) {

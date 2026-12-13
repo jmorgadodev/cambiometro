@@ -162,22 +162,32 @@ export function normalizeSenateForeignMission(item, { sourceUrl }) {
   };
 }
 
-async function fetchJson(url, fetchImpl, timeoutMs) {
+async function fetchJson(url, fetchImpl, timeoutMs, browserFetch = null) {
   const response = await fetchImpl(url, { headers: { Accept: "application/json", "User-Agent": "TransparenciaChile-ETL/3.0" }, signal: AbortSignal.timeout(timeoutMs) });
+  if (browserFetch && (response.status === 403 || response.status === 429)) {
+    const viaBrowser = await browserFetch(String(url)).catch(() => null);
+    if (viaBrowser && viaBrowser.status >= 200 && viaBrowser.status < 300) {
+      try {
+        return JSON.parse(viaBrowser.body);
+      } catch {
+        throw new Error("SENADO_INVALID_JSON_VIA_BROWSER");
+      }
+    }
+  }
   if (!response.ok) throw new Error(`SENADO_HTTP_${response.status}`);
   return response.json();
 }
 
-export async function discoverLatestSenateExpensePeriod({ fetchImpl = fetch, timeoutMs = 60_000 } = {}) {
-  return discoverLatestSenatePeriod({ dataset: "operational_expenses", fetchImpl, timeoutMs });
+export async function discoverLatestSenateExpensePeriod({ fetchImpl = fetch, timeoutMs = 60_000, browserFetch = null } = {}) {
+  return discoverLatestSenatePeriod({ dataset: "operational_expenses", fetchImpl, timeoutMs, browserFetch });
 }
 
-export async function discoverLatestSenatePeriod({ dataset, fetchImpl = fetch, timeoutMs = 60_000 }) {
-  const periods = await discoverSenatePublishedPeriods({ dataset, fetchImpl, timeoutMs });
+export async function discoverLatestSenatePeriod({ dataset, fetchImpl = fetch, timeoutMs = 60_000, browserFetch = null }) {
+  const periods = await discoverSenatePublishedPeriods({ dataset, fetchImpl, timeoutMs, browserFetch });
   return periods.at(-1);
 }
 
-export async function discoverSenatePublishedPeriods({ dataset = "operational_expenses", fetchImpl = fetch, timeoutMs = 60_000 } = {}) {
+export async function discoverSenatePublishedPeriods({ dataset = "operational_expenses", fetchImpl = fetch, timeoutMs = 60_000, browserFetch = null } = {}) {
   const config = DATASETS[dataset];
   if (!config) throw new Error(`SENADO_UNKNOWN_DATASET: ${dataset}`);
   const periods = [];
@@ -188,7 +198,7 @@ export async function discoverSenatePublishedPeriods({ dataset = "operational_ex
     url.searchParams.set("pagination[pageSize]", String(PERIODS_PAGE_SIZE));
     url.searchParams.set("pagination[page]", String(page));
     url.searchParams.set("filters[endpoint][$eq]", config.periodEndpoint);
-    const payload = await fetchJson(url, fetchImpl, timeoutMs);
+    const payload = await fetchJson(url, fetchImpl, timeoutMs, browserFetch);
     const items = payload?.data?.data;
     const pagination = payload?.data?.meta?.pagination;
     if (!Array.isArray(items) || items.length > PERIODS_PAGE_SIZE || !Number.isInteger(pagination?.pageCount) || pagination.pageCount < 1 || pagination.pageCount > MAX_PERIODS_PAGES) {
@@ -218,7 +228,7 @@ export async function discoverSenatePublishedPeriods({ dataset = "operational_ex
   return periods.sort((a, b) => a.year - b.year || a.month - b.month);
 }
 
-async function fetchSenateDataset({ dataset, year, month, normalize, fetchImpl = fetch, timeoutMs = 60_000 }) {
+async function fetchSenateDataset({ dataset, year, month, normalize, fetchImpl = fetch, timeoutMs = 60_000, browserFetch = null }) {
   const config = DATASETS[dataset];
   if (!config) throw new Error(`SENADO_UNKNOWN_DATASET: ${dataset}`);
   const pages = [];
@@ -226,7 +236,7 @@ async function fetchSenateDataset({ dataset, year, month, normalize, fetchImpl =
   let pageCount = 1;
   do {
     const sourceUrl = buildDatasetUrl(dataset, year, month, page);
-    const payload = await fetchJson(sourceUrl, fetchImpl, timeoutMs);
+    const payload = await fetchJson(sourceUrl, fetchImpl, timeoutMs, browserFetch);
     const pagination = payload?.data?.meta?.pagination;
     const items = payload?.data?.data;
     if (!Array.isArray(items) || !Number.isInteger(pagination?.pageCount)) throw new Error("SENADO_INVALID_RESPONSE_SCHEMA");
@@ -247,14 +257,14 @@ export const fetchSenateDiet = (options) => fetchSenateDataset({ ...options, dat
 export const fetchSenateDomesticTickets = (options) => fetchSenateDataset({ ...options, dataset: "domestic_tickets", normalize: normalizeSenateDomesticTicket });
 export const fetchSenateForeignMissions = (options) => fetchSenateDataset({ ...options, dataset: "foreign_missions", normalize: normalizeSenateForeignMission });
 
-export async function fetchSenateOperationalExpenses({ year, month, fetchImpl = fetch, timeoutMs = 60_000 }) {
+export async function fetchSenateOperationalExpenses({ year, month, fetchImpl = fetch, timeoutMs = 60_000, browserFetch = null }) {
   validPeriod(year, month);
   const pages = [];
   let page = 1;
   let expectedPagination = null;
   do {
     const sourceUrl = buildSenateExpenseUrl(year, month, page);
-    const payload = await fetchJson(sourceUrl, fetchImpl, timeoutMs);
+    const payload = await fetchJson(sourceUrl, fetchImpl, timeoutMs, browserFetch);
     const pagination = payload?.data?.meta?.pagination;
     const items = payload?.data?.data;
     if (!Array.isArray(items)
