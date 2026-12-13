@@ -5,7 +5,7 @@
     { "workflow": "etl-daily.yml", "name": "Cámara", "cronUtc": "0 7 * * *", "local": "Diario 04:00 invierno / 03:00 verano" },
     { "workflow": "etl-camara-votaciones.yml", "name": "Votaciones Cámara", "cronUtc": "15 7 * * *", "local": "Diario 04:15 invierno / 03:15 verano" },
     { "workflow": "etl-personal-apoyo.yml", "name": "Personal de apoyo Cámara", "cronUtc": null, "local": "Local-only: lunes 09:30 America/Santiago; tarea Windows con StartWhenAvailable" },
-    { "workflow": "etl-personal-apoyo-senado.yml", "name": "Personal de apoyo Senado", "cronUtc": "30 7 * * *", "local": "Diario 03:30 invierno / 04:30 verano" },
+    { "workflow": "etl-personal-apoyo-senado.yml", "name": "Personal de apoyo Senado", "cronUtc": null, "local": "Local-only: diario 04:30 America/Santiago; tarea Windows con StartWhenAvailable y WakeToRun (senado.cl bloquea GitHub Actions por Cloudflare)" },
     { "workflow": "etl-movimientos.yml", "name": "Movimientos de autoridades", "cronUtc": "0 7 * * *", "local": "Diario 04:00 invierno / 03:00 verano" },
     { "workflow": "etl-chilecompra.yml", "name": "ChileCompra", "cronUtc": null, "local": "Pausado durante la estabilización; sólo workflow_dispatch", "status": "paused", "previousCronUtc": "0 8 * * 1" },
     { "workflow": "etl-infolobby-scheduled.yml", "name": "InfoLobby", "cronUtc": null, "local": "Pausado durante la estabilización; sólo workflow_dispatch", "status": "paused", "previousCronUtc": "30 8 * * 1" },

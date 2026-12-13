@@ -11,7 +11,7 @@ describe("automatización separada de cobertura y publicación", () => {
     expect(sourceAutomation("camara").mode).toBe("scheduled");
     expect(sourceAutomation("senado").mode).toBe("mixed");
     expect(sourceAutomation("gastos_senado").mode).toBe("local-only");
-    expect(sourceAutomation("personal-apoyo").mode).toBe("mixed");
+    expect(sourceAutomation("personal-apoyo").mode).toBe("local-only");
     expect(sourceAutomation("servel").mode).toBe("manual");
     expect(sourceAutomation("not-documented").mode).toBe("unknown");
   });

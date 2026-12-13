@@ -148,6 +148,24 @@ export function checksumRows(rows) {
   return crypto.createHash("sha256").update(JSON.stringify(rows)).digest("hex");
 }
 
+/**
+ * Filas byte a byte idénticas del período vigente: sin identidad oficial
+ * propia, el candidato las indexa por checksum de fila y rechaza duplicados.
+ * La historia publicada conserva sus filas tal cual; esto solo aplica al
+ * snapshot vigente que se va a publicar.
+ */
+export function dedupeExactRows(rows) {
+  const seen = new Set();
+  const unique = [];
+  for (const row of rows) {
+    const key = checksumRows([row]);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    unique.push(row);
+  }
+  return unique;
+}
+
 export function validate38BisSnapshot(current, { previous } = {}) {
   if (previous) validate38BisSnapshot(previous);
   if (current?.url !== SOURCE_URL) throw new Error("38BIS_SOURCE_INVALID");

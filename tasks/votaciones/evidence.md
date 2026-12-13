@@ -21,3 +21,9 @@ El resultado es el de la sesión oficial; no se deduce aprobación de si >= no n
 ## Entrega pendiente
 
 Cuando Jorge solicite la entrega agrupada: fijar el release vigente de R2 para ambas cámaras, compilar una vez y revisar landing y páginas de partidos completas en preview. No activar cohesión/apoyo agregado sin cobertura acreditada. No ejecutar runtimes programados sólo para revisar UI: pueden autenticar, consultar origen y encadenar publicación. No repetir esta extracción/diagnóstico por cada ajuste.
+
+## Respaldo por navegador para sesiones del Senado — 13-12-2026
+
+La tarea local de votaciones del Senado falla a diario desde diciembre con `Sesiones del Senado HTTP 403`: `tramitacion.senado.cl` y `web-back.senado.cl` están tras el mismo Cloudflare que bloquea a Personal y Gastos del Senado (última corrida local sin 403: 30-11-2026). Verificado en vivo el 13-12: navegando con Chromium real, `sesiones.php` responde 200 y las API de votos/asistencia responden dentro del contexto del navegador (17 votaciones reales del 06-10 al 09-10 extraídas en prueba sin publicar).
+
+Corrección en la rama `codex/gastos-personal-acceso-20261213`: `senado-votaciones.mjs` acepta `browserTextFetch` inyectable (sesiones XML y JSON de votos/asistencia caen a la sesión de navegador `senadoTextViaBrowser` solo ante 403/429, conservando esquema y reintentos); `senado-votaciones-release.mjs` lo propaga y `etl.mjs` pasa la sesión real y la cierra tras la fuente. Sin respaldo configurado, el comportamiento anterior se conserva (falla cerrada).

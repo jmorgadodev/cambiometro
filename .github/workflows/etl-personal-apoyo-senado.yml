@@ -1,8 +1,10 @@
 name: ETL Semanal - Personal de apoyo Senado
 
 on:
-  schedule:
-    - cron: "30 7 * * *" # diario 04:30 America/Santiago en horario de verano; el nombre conserva compatibilidad
+  # Sin cron remoto: senado.cl bloquea por Cloudflare el fetch automatizado
+  # desde GitHub Actions (incluso con navegador). La ejecución diaria vive
+  # en la tarea Windows local (scripts/etl-personal-apoyo-senado-local.mjs);
+  # este workflow queda para verificación del baseline y despacho manual.
   workflow_dispatch:
     inputs:
       verify_release_only:

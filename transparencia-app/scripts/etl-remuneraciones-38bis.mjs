@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { buildHistory, checksumRows, compareRows, extractPeriod, latestCsvPeriod, parseCsvRows, parseRows, SOURCE_CSV_URL, SOURCE_URL, validate38BisSnapshot, validate38BisHistory } from "./etl/remuneraciones-38bis-parser.mjs";
+import { buildHistory, checksumRows, compareRows, dedupeExactRows, extractPeriod, latestCsvPeriod, parseCsvRows, parseRows, SOURCE_CSV_URL, SOURCE_URL, validate38BisSnapshot, validate38BisHistory } from "./etl/remuneraciones-38bis-parser.mjs";
 
 import { buildParliamentarySalaryView } from "./etl/remuneraciones-38bis-parliamentary.mjs";
 
@@ -72,6 +72,10 @@ try {
   registros = parseRows(html);
   mes = extractPeriod(html);
 }
+const rowsBeforeDedupe = registros.length;
+registros = dedupeExactRows(registros);
+const exactDuplicateRowsRemoved = rowsBeforeDedupe - registros.length;
+if (exactDuplicateRowsRemoved) console.warn(`38 bis: ${exactDuplicateRowsRemoved} fila(s) exacta(s) duplicada(s) en la fuente del período ${mes}; el snapshot conserva una sola copia`);
 if (registros.length < 500) throw new Error(`Se parsearon ${registros.length} filas; se requieren al menos 500 para publicar.`);
 
 const extraidoEn = new Date().toISOString();
@@ -101,6 +105,7 @@ const audit = {
   checksum_sha256: checksum,
   history_checksum_sha256: historyChecksum,
   filas: registros.length,
+  exact_duplicate_rows_removed: exactDuplicateRowsRemoved,
   history_reconciled_periods: reconcilePeriods,
   filas_congreso: registros.filter((row) => row.partida === "Congreso Nacional").length,
   filas_fuera_congreso: registros.filter((row) => row.partida !== "Congreso Nacional").length,

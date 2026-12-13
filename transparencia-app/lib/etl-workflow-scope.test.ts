@@ -17,7 +17,6 @@ const activeCoreWorkflows = [
   "etl-camara-votaciones.yml",
   "etl-daily.yml",
   "etl-movimientos.yml",
-  "etl-personal-apoyo-senado.yml",
   "etl-remuneraciones-38bis.yml",
 ];
 
@@ -52,5 +51,11 @@ describe("alcance automático de la renovación parlamentaria", () => {
     const workflow = readFileSync(resolve("..", ".github", "workflows", file), "utf8");
     expect(workflow).toContain("workflow_dispatch:");
     expect(workflow).toMatch(/^\s+schedule:/m);
+  });
+
+  it("mantiene etl-personal-apoyo-senado.yml sin cron remoto (ejecución local diaria)", () => {
+    const workflow = readFileSync(resolve("..", ".github", "workflows", "etl-personal-apoyo-senado.yml"), "utf8");
+    expect(workflow).toContain("workflow_dispatch:");
+    expect(workflow).not.toMatch(/^\s+schedule:/m);
   });
 });

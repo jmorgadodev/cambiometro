@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { shouldVerify38BisPublication, validate38BisArtifacts } from "../scripts/etl/remuneraciones-38bis-publication.mjs";
-import { buildHistory, compareRows, extractPeriod, latestCsvPeriod, parseCsvRows, parseRows, checksumRows, validate38BisSnapshot, validate38BisHistory } from "../scripts/etl/remuneraciones-38bis-parser.mjs";
+import { buildHistory, compareRows, dedupeExactRows, extractPeriod, latestCsvPeriod, parseCsvRows, parseRows, checksumRows, validate38BisSnapshot, validate38BisHistory } from "../scripts/etl/remuneraciones-38bis-parser.mjs";
 
 describe("parser del registro público 38 bis", () => {
   it("conserva la causa de conexión al agotar reintentos sin ejecutar el ETL", async () => {
@@ -17,6 +17,12 @@ describe("parser del registro público 38 bis", () => {
       message: expect.stringContaining("tras 1 intentos: fetch failed"),
       cause: networkError,
     });
+  });
+
+  it("deduplica solo filas byte a byte idénticas del snapshot vigente", () => {
+    const row = { partida: "Ministerio de Justicia y Derechos Humanos", organismo: "GENDARMERÍA DE CHILE", cargo: "ASESOR SENIOR", nombre: "NO REPORTADO", bruto_mensual: null, bruto_mensual_texto_fuente: "", bruto_mensual_estado_fuente: "sin_celda" };
+    const distinct = { ...row, monto: 1 };
+    expect(dedupeExactRows([row, row, distinct, row])).toEqual([row, distinct]);
   });
 
   it("conserva las filas sin nombre o monto reportado", () => {
