@@ -288,16 +288,23 @@ async function main() {
       if (!isCamaraAccessBlock(error)) throw error;
       senatePolicyHtml = assertUsableOfficialResponse(await senadoPageHtmlViaBrowser(senatePolicyUrl), 200, senatePolicyUrl);
     }
-    const senatePolicy = parseSenadoAssignmentPolicy(senatePolicyHtml);
-    senateAssignment = {
-      ...senatePolicy,
-      source_url: senatePolicyUrl,
-      retrieved_at: new Date().toISOString(),
-      checksum_sha256: createHash("sha256").update(senatePolicyHtml).digest("hex"),
-      // La regla general no prueba un traspaso individual. Este arreglo sólo puede
-      // poblarse desde un documento oficial individualizado incorporado por ETL.
-      transferencias_acreditadas: [],
-    };
+    try {
+      const senatePolicy = parseSenadoAssignmentPolicy(senatePolicyHtml);
+      senateAssignment = {
+        ...senatePolicy,
+        source_url: senatePolicyUrl,
+        retrieved_at: new Date().toISOString(),
+        checksum_sha256: createHash("sha256").update(senatePolicyHtml).digest("hex"),
+        // La regla general no prueba un traspaso individual. Este arreglo sólo puede
+        // poblarse desde un documento oficial individualizado incorporado por ETL.
+        transferencias_acreditadas: [],
+      };
+    } catch (error) {
+      // La página actual ya no publica el texto de la política con montos; sin
+      // una política previa verificada la evaluación no es publicable.
+      if (!senateAssignment) throw error;
+      console.warn(`Política de asignación del Senado no actualizada (${error.message}); se conserva la verificada anterior`);
+    }
   }
 
   const diputadosActualizados = {};
