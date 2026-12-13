@@ -5,22 +5,17 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-# La tarea permanente ejecuta una copia del runner en el directorio de
-# runtime del usuario: nunca depende de un worktree temporal ni del estado
-# del checkout de desarrollo. El ETL real se resuelve en cada corrida desde
-# origin/main dentro de un worktree aislado (ver el runner).
+# La tarea permanente ejecuta el runner del checkout canónico (igual que las
+# demás tareas locales del proyecto); el ETL real corre aislado desde
+# origin/main dentro del runner, así que basta actualizar el canónico.
 $canonicalAppRoot = "C:\Users\jorge\Proyectos\cambiometro-public\transparencia-app"
-$sourceRunner = Join-Path $canonicalAppRoot "scripts\etl-personal-apoyo-senado-local.mjs"
-if (-not (Test-Path $sourceRunner)) {
-  $sourceRunner = Join-Path $PSScriptRoot "etl-personal-apoyo-senado-local.mjs"
-  Write-Warning "El runner aún no existe en el checkout canónico; se instala la copia de esta ubicación. Actualiza el canónico a origin/main y reinstala para apuntar a la copia fresca."
+$runner = Join-Path $canonicalAppRoot "scripts\etl-personal-apoyo-senado-local.mjs"
+if (-not (Test-Path $runner)) {
+  $runner = Join-Path $PSScriptRoot "etl-personal-apoyo-senado-local.mjs"
+  Write-Warning "El runner aún no existe en el checkout canónico; la tarea apuntará a esta copia. Actualiza el canónico a origin/main y reinstala para apuntar al canónico."
 }
-if (-not (Test-Path $sourceRunner)) { throw "No se encontró etl-personal-apoyo-senado-local.mjs" }
-
-$runtimeDir = Join-Path $HOME ".cambiometro\personal-apoyo-senado"
-New-Item -ItemType Directory -Force -Path $runtimeDir | Out-Null
-$runner = Join-Path $runtimeDir "etl-personal-apoyo-senado-local.mjs"
-Copy-Item -Force $sourceRunner $runner
+if (-not (Test-Path $runner)) { throw "No se encontró etl-personal-apoyo-senado-local.mjs" }
+$appRoot = Split-Path (Split-Path $runner -Parent) -Parent
 $node = (Get-Command node.exe).Source
 if (-not (Test-Path $node)) { $node = "C:\Program Files\nodejs\node.exe" }
 
@@ -28,8 +23,7 @@ if (-not (Test-Path $node)) { $node = "C:\Program Files\nodejs\node.exe" }
 if ($LASTEXITCODE -ne 0) { throw "La validación previa del runner falló: $LASTEXITCODE" }
 
 $identity = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
-$workingDirectory = if (Test-Path $canonicalAppRoot) { $canonicalAppRoot } else { $runtimeDir }
-$action = New-ScheduledTaskAction -Execute $node -Argument "`"$runner`"" -WorkingDirectory $workingDirectory
+$action = New-ScheduledTaskAction -Execute $node -Argument "`"$runner`"" -WorkingDirectory $appRoot
 $trigger = New-ScheduledTaskTrigger -Daily -At $At
 $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -RunOnlyIfNetworkAvailable `
   -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 2)
@@ -49,6 +43,6 @@ if (-not $registered.Settings.WakeToRun) {
 }
 $info = $registered | Get-ScheduledTaskInfo
 Write-Output "Tarea registrada: $TaskName"
-Write-Output "  Acción: $node `"$runner`" (wd: $workingDirectory)"
+Write-Output "  Acción: $node `"$runner`" (wd: $appRoot)"
 Write-Output "  Estado: $($registered.State) | Próxima: $($info.NextRunTime) | WakeToRun: $($registered.Settings.WakeToRun)"
 Write-Output "Ejecución diaria $At; si el equipo está apagado o suspendido, se ejecuta al volver a estar disponible."
