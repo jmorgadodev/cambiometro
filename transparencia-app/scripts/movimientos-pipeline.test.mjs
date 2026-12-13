@@ -4,7 +4,9 @@ import {
   buildMovementReviewReport,
   buildMovementPayload,
   calculateMovimientoEstado,
+  classifySignalType,
   collectMovementSources,
+  fetchSource,
   materializeKnownSignals,
   MOVIMIENTOS_SOURCES,
   normalizeMovementPayload,
@@ -31,6 +33,7 @@ describe("anuncios únicos y decisiones aún no adoptadas", () => {
     summary: "La autoridad presentó su renuncia; la documentación legal sigue pendiente.",
     url: "https://radio.example.test/renuncia-aysen/", date: "2026-10-19",
     detected_at: "2026-10-19T12:00:00Z", status: "en_confirmacion", fase: "anunciado", tipo: "renuncia",
+    role: "Seremi de Economía",
   };
   const postponed = { ...announcement, signal_id: "postponed", title: "Suprema posterga decisión sobre remoción del juez: ministro emitirá su voto tras vacaciones", url: "https://radio.example.test/decision-pendiente/" };
 
@@ -57,7 +60,7 @@ describe("anuncios únicos y decisiones aún no adoptadas", () => {
   });
 
   it("no confunde ministros de una corte con cargos del Gobierno", () => {
-    const judicial = { ...announcement, title: "Corte Suprema remueve a un juez: ministro Contreras confirma la decisión", summary: "La salida corresponde a un magistrado del Poder Judicial." };
+    const judicial = { ...announcement, role: undefined, title: "Corte Suprema remueve a un juez: ministro Contreras confirma la decisión", summary: "La salida corresponde a un magistrado del Poder Judicial." };
     expect(parseMovementSignals(JSON.stringify([judicial]), {id:"radio",url:"https://radio.example.test",contentType:"application/json"})).toHaveLength(0);
     const result = buildMovementPayload({ ...baseline, signals: [judicial] }, {now:"2026-10-29T12:00:00Z"});
     expect(result.signals).toHaveLength(0);
@@ -74,7 +77,7 @@ describe("anuncios únicos y decisiones aún no adoptadas", () => {
     expect(parseMovementSignals(JSON.stringify([executive]), {id:"radio",url:"https://radio.example.test",contentType:"application/json"})).toHaveLength(1);
   });
 
-  it("fusiona variantes del mismo artículo anónimo conservando el ID inicial y el anuncio contado", () => {
+  it("fusiona variantes del mismo artículo sin persona conservando el ID inicial y el anuncio contado", () => {
     const result = buildMovementPayload({ ...baseline, signals: [announcement] }, {
       now: "2026-10-29T12:00:00Z",
       signals: [{ ...announcement, signal_id: "announcement-feed", title: announcement.title + " - Diario y Radio" }],
@@ -105,6 +108,65 @@ describe("anuncios únicos y decisiones aún no adoptadas", () => {
       { ...announcement, signal_id: "second-office", role: "Seremi de Hacienda" },
     ] }, {now:"2026-10-29T12:00:00Z"});
     expect(result.signals).toHaveLength(2);
+  });
+});
+
+describe("contención de titulares de reacción y señales anónimas (diciembre 2026)", () => {
+  const feed = (rows) => parseMovementSignals(JSON.stringify(rows), { id: "press", url: "https://press.example.test/feed", contentType: "application/json" });
+  const row = (title) => ({ title, date: "2026-12-04", url: `https://press.example.test/${encodeURIComponent(title.slice(0, 24))}`, description: "Cobertura de prensa nacional." });
+
+  it.each([
+    "Israel: los conflictos que condicionan la salida de Netanyahu y la formación de un nuevo gobierno",
+    "Diputado Schalper (RN) pide un cambio de gabinete para 2027: Tenemos que dotar de mayor coordinación al Gobierno",
+    "Gobierno explica la salida de Iván Poduje del Minvu: Requería un cambio de dirección",
+    "La salida de Poduje golpea al Gobierno: oficialismo y oposición exigen un ajuste de gabinete",
+    "El principal beneficiado es el ministro Quiroz: analistas evalúan salida de Poduje y predicen un cambio",
+    "El vocero Gonzalo Arenas y salida de Iván Poduje: El trabajo del gabinete se hace en equipo",
+    "Gobernador Orrego pide cambios profundos en el gabinete tras salida de Poduje: Se requiere mayor coordinación",
+    "Tercer cambio de gabinete abre debate por diseño del Gobierno: oficialismo pide coordinación",
+    "Presidente de la UDI proyecta un cambio de gabinete más profundo: El Presidente tiene toda la facultad",
+  ])("no extrae como anuncio la reacción ni el debate: %s", (title) => {
+    expect(feed([row(title)])).toHaveLength(0);
+  });
+
+  it("no publica titulares anónimos heredados ni nuevos; quedan como observación", () => {
+    const anonymousRemoval = { signal_id: "anon-removal", source_id: "press", source_tier: "press", source_label: "Prensa", title: "Presidente Kast remueve a ministro Iván Poduje luego de sus críticas al informe de la Dipres", url: "https://press.example.test/poduje-remocion", date: "2026-12-04", detected_at: "2026-12-04T12:00:00Z", status: "en_confirmacion", fase: "anunciado", tipo: "remocion" };
+    const anonymousAppointment = { ...anonymousRemoval, signal_id: "anon-appointment", title: "Guillermo Rolando es el nuevo ministro de Vivienda tras polémica salida de Iván Poduje", url: "https://press.example.test/rolando", tipo: "renuncia" };
+    const named = { ...anonymousRemoval, signal_id: "named-signal", person_name: "Seremi de Ejemplo", role: "Seremi de Ejemplo", title: "Seremi de Ejemplo presenta su renuncia" };
+    const result = buildMovementPayload({ ...baseline, signals: [anonymousRemoval, anonymousAppointment, named] }, { now: "2026-12-12T12:00:00Z" });
+    expect(result.signals.map((signal) => signal.signal_id)).toEqual(["named-signal"]);
+    expect(result.signal_observations).toContainEqual(expect.objectContaining({ signal_id: "anon-removal", reason: "anonymous_unreviewed_signal" }));
+    expect(result.signal_observations).toContainEqual(expect.objectContaining({ signal_id: "anon-appointment", reason: "anonymous_unreviewed_signal" }));
+  });
+
+  it("escanea un índice oficial aunque traiga fecha editorial en sus metadatos", () => {
+    const html = '<meta property="article:published_time" content="2026-12-09T10:00:00Z"><a href="/noticias/2026/12/04/presidente-kast-remueve-a-ivan-poduje/">Presidente Kast remueve a ministro Iván Poduje del Minvu</a>';
+    const rows = parseMovementSignals(html, { id: "gob-cl", url: "https://www.gob.cl/noticias/", contentType: "text/html" });
+    expect(rows).toHaveLength(1);
+    expect(rows[0].date).toBe("2026-12-04");
+  });
+
+  it("lee el RSS oficial de gob.cl como fuente estructurada", () => {
+    const rss = '<?xml version="1.0"?><rss version="2.0"><channel><title>Gob.cl</title><item><title>Presidente Kast nombra ministro de Vivienda a Guillermo Rolando</title><link>https://www.gob.cl/noticias/presidente-kast-nombra-ministro/</link><description>El Presidente nombra ministro de Vivienda y Urbanismo a Guillermo Rolando.</description><pubDate>Wed, 09 Dec 2026 12:00:00 GMT</pubDate></item></channel></rss>';
+    const rows = parseMovementSignals(rss, { id: "gob-cl", url: "https://www.gob.cl/noticias/feed/rss/", contentType: "application/rss+xml" });
+    expect(rows).toHaveLength(1);
+    expect(rows[0].date).toBe("2026-12-09");
+  });
+
+  it("marca como no sana una fuente oficial que sólo responde un shell SPA", async () => {
+    const shell = '<html><head><script type="module" crossorigin src="/assets/index-ejemplo.js"></script></head><body><div id="app"></div></body></html>'.padEnd(220);
+    const result = await fetchSource(
+      { id: "prensa-presidencia", tier: "official", url: "https://prensa.example.test/comunicados.aspx" },
+      { retries: 0, fetchImpl: async () => new Response(shell, { headers: { "content-type": "text/html" } }) },
+    );
+    expect(result).toMatchObject({ ok: false, error: "SOURCE_SPA_SHELL" });
+  });
+
+  it("clasifica por el marcador más temprano y no por la palabra salida", () => {
+    expect(classifySignalType("Guillermo Rolando es el nuevo ministro de Vivienda tras polémica salida de Iván Poduje")).toBe("nombramiento");
+    expect(classifySignalType("Presidente Kast remueve a ministro Iván Poduje luego de sus críticas al informe de la Dipres")).toBe("remocion");
+    expect(classifySignalType("Seremi de Salud presenta su renuncia al cargo")).toBe("renuncia");
+    expect(classifySignalType("Tras cambio de gabinete: Juana Nazal finalmente no asumirá como subsecretaria de Vivienda")).toBe("nombramiento-fallido");
   });
 });
 
@@ -152,7 +214,7 @@ describe("pipeline automático de movimientos", () => {
     ]));
     expect(MOVIMIENTOS_SOURCES.some((source) => source.url.includes("renunciaskast"))).toBe(false);
   });
-  it("permite contar anuncios de prensa aunque el origen oficial esté bloqueado", async () => {
+  it("releva anuncios de prensa aunque el origen oficial esté bloqueado, sin publicar los anónimos", async () => {
     const result = await collectMovementSources({
       sources: [
         { id: "official", tier: "official", url: "https://official.test" },
@@ -166,8 +228,9 @@ describe("pipeline automático de movimientos", () => {
     expect(result.allOfficialBlocked).toBe(true);
     expect(result.canPublishAnnouncements).toBe(true);
     const payload = buildMovementPayload(baseline, { signals: result.signals });
-    expect(payload.stats.total_eventos_publicados).toBe(3);
-    expect(payload.signals[0].status).toBe("en_confirmacion");
+    expect(payload.stats.total_eventos_publicados).toBe(2);
+    expect(payload.signals).toHaveLength(0);
+    expect(payload.signal_observations).toContainEqual(expect.objectContaining({ reason: "anonymous_unreviewed_signal" }));
   });
   it("no habilita publicación por una página de prensa sin anuncios válidos", async () => {
     const result = await collectMovementSources({
@@ -571,6 +634,49 @@ describe("pipeline automático de movimientos", () => {
     expect(payload.movimientos.filter((movement) => /Kattia Durán/i.test(movement.saliente ?? ""))).toHaveLength(0);
   });
 
+  it("oficializa un nombramiento entrante cuando el acto legal nombra a la persona en el cargo", () => {
+    const pending = {
+      signal_id: "signal-rolando-prensa",
+      person_name: "Guillermo Rolando",
+      role: "Ministro de Vivienda y Urbanismo",
+      ministry: "Ministerio de Vivienda y Urbanismo",
+      region: "Nacional",
+      title: "Guillermo Rolando es el nuevo ministro de Vivienda",
+      url: "https://radio.example.test/rolando",
+      date: "2026-12-09",
+      status: "en_confirmacion",
+      source_id: "radio",
+      source_tier: "press",
+      source_label: "Radio",
+      detected_at: "2026-12-09T12:00:00Z",
+      tipo: "nombramiento",
+    };
+    const legalDocument = {
+      signal_id: "legal-rolando",
+      title: "Decreto nombra ministro de Vivienda y Urbanismo a Guillermo Rolando",
+      summary: "Nómbrese a Guillermo Rolando en el cargo de Ministro de Vivienda y Urbanismo.",
+      url: "https://www.diariooficial.interior.gob.cl/publicaciones/2026/12/10/",
+      date: "2026-12-10",
+      status: "en_confirmacion",
+      source_id: "diario-oficial",
+      source_tier: "official",
+      source_label: "Diario Oficial",
+      detected_at: "2026-12-10T12:00:00Z",
+    };
+
+    const payload = buildMovementPayload({ ...baseline, signals: [pending] }, {
+      now: "2026-12-10T12:00:00Z",
+      signals: [legalDocument],
+    });
+
+    expect(payload.signals).toHaveLength(1);
+    expect(payload.signals[0]).toMatchObject({
+      signal_id: pending.signal_id,
+      status: "verificado_oficial",
+      verification: { source_id: "diario-oficial", url: legalDocument.url, date: legalDocument.date },
+    });
+  });
+
   it("no confirma un anuncio sólo por encontrar el nombre en un documento legal sin acto de cese", () => {
     const pending = {
       signal_id: "signal-person",
@@ -853,11 +959,11 @@ describe("pipeline automático de movimientos", () => {
   });
 
   it("actualiza metadata, preserva el baseline y genera checksum", () => {
-    const existingPending = { signal_id: "signal-older", title: "Renuncia de autoridad", status: "en_confirmacion" };
+    const existingPending = { signal_id: "signal-older", title: "Renuncia de autoridad", status: "en_confirmacion", role: "Seremi de Ejemplo" };
     const payload = buildMovementPayload({ ...baseline, signals: [existingPending] }, {
       now: "2026-08-28T07:00:00.000Z",
       sourceResults: [{ id: "ley-chile", tier: "official", ok: true, signals: [] }],
-      signals: [{ signal_id: "signal-1", status: "en_confirmacion" }],
+      signals: [{ signal_id: "signal-1", status: "en_confirmacion", role: "Seremi de Ejemplo", title: "Renuncia de otra autoridad" }],
     });
     expect(payload.movimientos).toHaveLength(2);
     expect(payload.last_success_at).toBe("2026-08-28T07:00:00.000Z");

@@ -43,3 +43,45 @@ Desde transparencia-app: node node_modules/vitest/vitest.mjs run lib/movimientos
 Comprobación aislada opcional: node artifacts/fase5/verify-pages.mjs desde transparencia-app. Replay guardado opcional: node transparencia-app/artifacts/fase5/check-captured-release.mjs desde la raíz. Scripts, recibos y copia de la captura quedan en artifacts/fase5 (ignorados por Git), independientes del worktree anterior. No son fuentes para una publicación UI-only; ésta hidrata R2. No volver a ejecutar comprobaciones ya correctas sin cambios relevantes.
 
 El calendario se lee sólo en el servidor por ruta de repositorio, sin importación de archivos fuera de la raíz Turbopack ni cambio de configuración Next. Si no está disponible, se declara programación no documentada.
+
+## Contención de diciembre — 13-12-2026
+
+Diagnóstico verificado contra producción: el ETL diario y el refresco de Pages corrían con éxito, pero el registro publicaba 19 señales anónimas de prensa del 01-12 al 11-12 (reacciones, columnas y un titular internacional sin relación con autoridades chilenas) sobre el catálogo reconciliado de 46 salidas con corte 14-09-2026. Causas: el extractor no asigna persona ni cargo a los titulares nuevos, las exclusiones de comentario eran una lista cerrada contra titulares de septiembre–octubre, `classifySignalType` resolvía por presencia de palabra y no por el marcador más temprano, y las señales pendientes no vencían nunca.
+
+Corrección local (rama `codex/movimientos-contencion-20261213`, sin publicar):
+
+- `pendingSignalExclusionReason`: patrones de reacción/recapitulación de diciembre (explica/tilda/golpea/descalifica tras una salida; analistas evalúan; vocero y salida; pide cambios tras salida), demanda partidaria y renuncia a bancada/partido, debate genérico de gabinete ampliado (pide, exige, proyecta, respalda, postergar, debate, portazo) y alcance extranjero.
+- `classifySignalType`: gana el marcador más temprano (remoción, nombramiento o renuncia) en el titular normalizado; "no asumirá" clasifica como `nombramiento-fallido`.
+- Retención pública: una señal sin persona ni cargo no entra al payload publicado; queda en `signal_observations` con motivo `anonymous_unreviewed_signal` para revisión de curación. Las 17 señales revisadas conservan persona y cargo, por lo que no se afectan.
+- Guardas: `verify-prod-movimientos.mjs` exige que toda señal publicada tenga persona o cargo; el runbook ETL documenta la nueva regla.
+
+Verificación: 171 pruebas de Movimientos y consumidores en verde (11 archivos), incluidas regresiones nuevas con los titulares reales de diciembre. Replay local del payload vigente de producción (sin extracción ni publicación): 46 movimientos intactos, señales 36 → 17 revisadas, 0 anónimas publicadas, 19 retiradas (14 por exclusión y 5 anónimas reales —remoción de Iván Poduje, nombramiento de Guillermo Rolando y no-asunción de Juana Nazal— conservadas como observación para curación), `en_confirmacion` 5, `total_eventos_publicados` 63 y `salidas_comparables` 61 sin cambios. La guarda de publicación acepta el candidato y `hasMovementPublicChanges` confirma la purga en el próximo ETL.
+
+Pendiente fuera de alcance: promover a movimientos del catálogo los casos reales de octubre–diciembre requiere reconciliación documental caso a caso; no se hizo en esta contención.
+
+## Separación oficial/informado y búsqueda del acto oficial — 13-12-2026
+
+Revisión en fuentes oficiales (índices y portales de gob.cl, ministerios y Diario Oficial; sin extracción ETL ni publicación) de los casos discrepantes con RenunciasKast (64 casos al 09-12-2026) y de las señales `en_confirmacion` vigentes:
+
+| Caso | Evidencia oficial localizada | Estado asignado |
+|---|---|---|
+| Iván Poduje (ministro de Vivienda, 04-12) | Sin acto individualizado en los índices oficiales consultados; prensa (BioBioChile) + reemplazo oficializado por MINVU el 09-12 | `corroborado` (informado) |
+| Natalia Aguilar (subsecretaria de Vivienda → Segegob, 09-12) | Sin acto localizado; prensa (The Clinic) | `corroborado`, `cambio-puesto` |
+| Juan Pablo Mellado (delegado provincial → regional del Biobío, 04-12) | Sin acto localizado; prensa regional (Diario Concepción) | `corroborado`, `cambio-puesto` |
+| Francisco Meza (seremi de Vivienda de Arica → Serviu, 02-12) | Sin acto localizado; prensa regional (FronteraNorte, concurso ADP) | `corroborado`, `cambio-puesto` |
+| Guillermo Rolando (nombramiento entrante, 09-12) | Comunicado oficial del MINVU que lo nombra ministro | `verificado` (institucional, no acto legal) |
+| José Bravo Burgos (solicitud Minsal, 15-09) | Sin acto de cese individualizado localizado | se mantiene `en_confirmacion` |
+| Isabel Rojas (anuncio 20-11) | Sin formalización localizada en fuentes oficiales consultadas | se mantiene `en_confirmacion` |
+
+Las cinco semillas nuevas quedan en `data/movimientos-reviewed-signals.json` con nota de revisión por caso. Con ellas, lo comparable pasa de 61 a **65** (la referencia registra 64: la única diferencia restante es Isabel Rojas, pendiente sin formalizar en nuestro registro y ausente en el suyo). El total público pasa de 63 a **68** casos (46 movimientos + 22 señales).
+
+Mejoras del modelo de búsqueda (para que el estado cambie cuando aparezca el acto oficial):
+
+- La fuente `gob-cl` usa ahora el RSS oficial (`/noticias/feed/rss/`, titular, fecha y bajada estructurados) como URL principal; el HTML queda como variante de recuperación.
+- El escaneo de titulares en índices ya no se corta por la fecha editorial de la página; solo las páginas de artículo seguidas como evidencia (`pending_followup`) excluyen enlaces laterales.
+- `findLegalConfirmation` también acepta el acto de nombramiento (`nombra/designa` + persona + cargo/organismo) para oficializar anuncios entrantes, además del acto de cese existente. Al aparecer el decreto en Diario Oficial/LeyChile, la señal pasa sola a `verificado_oficial` conservando su ID.
+- Se detecta el shell SPA vacío (p. ej. Prensa Presidencia hoy responde solo la cáscara de la aplicación): la fuente se marca no sana (`SOURCE_SPA_SHELL`) en vez de figurar como disponible sin contenido.
+
+Verificación: 175 pruebas del módulo en verde (11 archivos), tipos y lint de archivos tocados limpios, integridad sin incidentes. Replay local del snapshot productivo: 46 movimientos intactos, señales 36 → 22, 0 anónimas, `salidas_comparables` 65, `en_confirmacion` 5 (solo semillas pendientes reales), y la cobertura anónima de Poduje/Rolando queda anexada como fuentes relacionadas de sus casos curados.
+
+Límite honesto: los índices web actuales de Diario Oficial y LeyChile no entregan los actos de diciembre en HTML estático consultado (ediciones por fecha no expuestas y buscador como SPA), por lo que los casos nuevos quedan `corroborado`/`verificado` según corresponda y no `verificado_oficial` hasta localizar el acto individualizado con revisión humana. Sin push ni publicación (modo local).

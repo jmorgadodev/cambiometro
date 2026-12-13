@@ -23,12 +23,18 @@ describe("anuncios revisados pendientes de confirmación legal", () => {
       expect(rows[0].status).toBe(name === "David Plaza" ? "en_confirmacion" : name === "Ronald Ruf" ? "verificado" : "corroborado");
       expect(rows[0].verification).toBeUndefined();
     }
+    for (const [name, status, tipo] of [["Iván Poduje","corroborado","remocion"],["Natalia Aguilar","corroborado","cambio-puesto"],["Juan Pablo Mellado","corroborado","cambio-puesto"],["Francisco Meza","corroborado","cambio-puesto"],["Guillermo Rolando","verificado","nombramiento"]]) {
+      const rows = candidate.signals.filter((signal: {person_name?: string}) => signal.person_name === name);
+      expect(rows).toHaveLength(1);
+      expect(rows[0].status).toBe(status);
+      expect(rows[0].tipo).toBe(tipo);
+    }
     const enriched = candidate.signals.filter((signal: {signal_id: string}) => signal.signal_id === rodrigo.signal_id);
     expect(enriched).toHaveLength(1);
     expect(enriched[0].person_name).toBe("Rodrigo Aguilera Silva");
     expect(enriched[0].date).toBe("2026-10-19");
     expect(candidate.movimientos.map((m: {id:string})=>m.id)).toEqual(baseline.movimientos.map((m: {id:string})=>m.id));
-    expect(candidate.stats.total_eventos_publicados).toBe(63);
+    expect(candidate.stats.total_eventos_publicados).toBe(68);
     const repeated = buildMovementPayload(candidate, {now:reviewed.reviewedAt,signalSeeds:reviewed.signals,movementReviews:reviewed.movements});
     expect(hasMovementPublicChanges(candidate,repeated)).toBe(false);
   });
@@ -62,7 +68,7 @@ describe("anuncios revisados pendientes de confirmación legal", () => {
     ]};
     const candidate = buildMovementPayload(previous,{now:"2026-10-30T01:30:00Z",signalSeeds:reviewed.signals});
     expect(candidate.signals.some((signal: {signal_id:string})=>["employment-article","existing-emol-evidence","same-pradenas-article"].includes(signal.signal_id))).toBe(false);
-    expect(candidate.stats.total_eventos_publicados).toBe(63);
+    expect(candidate.stats.total_eventos_publicados).toBe(68);
     expect(candidate.movimientos.map((m: {id:string})=>m.id)).toEqual(baseline.movimientos.map((m: {id:string})=>m.id));
   });
 
@@ -76,7 +82,7 @@ describe("anuncios revisados pendientes de confirmación legal", () => {
 
   it("no extrae noticias relacionadas del lateral de un artículo consultado", () => {
     const html = '<meta property="og:title" content="Seremi de Hacienda Ronald Ruf presenta su renuncia"><a href="/politica/2026/04/08/seremi-asume.html">Ronald Ruf asume como nuevo Seremi de Hacienda</a>';
-    const rows = parseMovementSignals(html, {id:"diario-concepcion",url:"https://www.diarioconcepcion.cl/politica/2026/10/19/renuncia-seremi.html",contentType:"text/html"});
+    const rows = parseMovementSignals(html, {id:"diario-concepcion",url:"https://www.diarioconcepcion.cl/politica/2026/10/19/renuncia-seremi.html",contentType:"text/html",pending_followup:true});
     expect(rows).toHaveLength(1);
     expect(rows[0].date).toBe("2026-10-19");
   });

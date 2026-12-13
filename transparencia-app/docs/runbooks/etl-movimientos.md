@@ -2,7 +2,7 @@
 
 ## Regla editorial y de conteo
 
-Un anuncio respaldado por una fuente oficial o periodística se publica de inmediato como señal `en_confirmacion` y se incluye en el total público. No se suma al total de salidas verificadas. Una referencia a prensa no se convierte en un acto oficial.
+Un anuncio identificado (persona o cargo) respaldado por una fuente oficial o periodística se publica de inmediato como señal `en_confirmacion` y se incluye en el total público. Un titular sin persona ni cargo identificado no se publica: queda registrado en `signal_observations` del snapshot de trabajo para revisión de curación. No se suma al total de salidas verificadas. Una referencia a prensa no se convierte en un acto oficial.
 
 En ejecuciones posteriores, el ETL vuelve a consultar las señales pendientes y sus fuentes relacionadas. Sólo cambia el estado a `verificado_oficial` si encuentra evidencia legal compatible con persona, cargo, organismo y cese. Al confirmar, conserva el `signal_id` del anuncio, agrega la evidencia legal y evita crear una segunda salida. Si la coincidencia es incompleta o ambigua, permanece pendiente. No se usa `renunciaskast.cl` como fuente del ETL ni como cita pública.
 
