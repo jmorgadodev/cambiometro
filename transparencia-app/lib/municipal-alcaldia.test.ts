@@ -42,6 +42,11 @@ describe("alcaldía y remuneración del corte publicado", () => {
   it("no presenta como vigente un registro anterior al último corte municipal", () => {
     expect(selectPublishedAlcaldia([old], "2026-08")).toBeNull();
   });
+  it("respalda la remuneración curada (escala/autoridades) cuando la nómina no trae alcaldía en el corte", () => {
+    const extra = { nombre: "Alcaldesa Ejemplo", cargo: "ALCALDE", periodo: "2026-06", remuneracion_bruta: 9118277, fuente_tipo: "escala" };
+    expect(resolvePublishedAlcaldia({ alcalde: extra as never, alcaldia_registros: [extra], periodo_cplt_reciente: null, periodos_disponibles: [] })?.remuneracion_bruta).toBe(9118277);
+    expect(resolvePublishedAlcaldia({ alcalde: old, alcaldia_registros: [old], periodo_cplt_reciente: "2026-08" })).toBeNull();
+  });
   it("no elige entre dos personas en el mismo corte ni asigna una subrogancia a la titularidad", () => {
     expect(selectPublishedAlcaldia([recent, { ...recent, nombre: "Otra persona" }], "2026-08")).toBeNull();
     expect(selectPublishedAlcaldia([{ ...recent, cargo: "Alcaldesa Subrogante" }], "2026-08")).toBeNull();

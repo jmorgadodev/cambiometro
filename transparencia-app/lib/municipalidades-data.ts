@@ -25,6 +25,7 @@ export interface AlcaldeData {
   fuente: string | null;
   periodo?: string | null;
   partido_alcalde?: string | null;
+  fuente_tipo?: string | null;
 }
 
 export interface PresupuestoSinim {
