@@ -196,12 +196,15 @@ jobs:
             --yes
           # `versions deploy` publica el código, pero Wrangler no aplica
           # automáticamente los cambios de Routes. Aplicar explícitamente
-          # la ruta evita que una versión sana quede invisible detrás de
-          # OpenNext y que /api/* siga respondiendo 404.
+          # las rutas evita que una versión sana quede invisible detrás de
+          # OpenNext y que /api/* (y los slices /data/* del Paso 2) sigan
+          # sin pasar por el Worker.
           npx wrangler triggers deploy \
             --config "$TRANSFER_CONFIG" \
             --name cambiometro-public-api \
-            --routes "cambiometro.impulsacv.cl/api/*"
+            --routes "cambiometro.impulsacv.cl/api/*" \
+            --routes "cambiometro.impulsacv.cl/data/cruces/*" \
+            --routes "cambiometro.impulsacv.cl/data/remuneraciones-38bis/*"
           for attempt in 1 2 3 4 5; do
             if curl --fail --silent --show-error --max-time 10 \
               --header "X-Cambiometro-Uptime-Token: $UPTIME_TOKEN" \

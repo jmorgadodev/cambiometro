@@ -10,7 +10,7 @@
   "vars": {
     "ALLOW_PUBLIC_D1_READS": "0",
     "PREFER_TRANSFER_D1": "0",
-    "STATIC_DATA_FROM_R2": "0"
+    "STATIC_DATA_FROM_R2": "1"
   },
   "routes": [
     { "pattern": "cambiometro.impulsacv.cl/api/*", "zone_name": "impulsacv.cl" },
