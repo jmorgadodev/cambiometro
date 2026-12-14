@@ -4,6 +4,12 @@ import { chromium } from "playwright";
 import { AxeBuilder } from "@axe-core/playwright";
 
 const baseUrl = (process.env.VERIFY_BASE_URL || "http://127.0.0.1:3003").replace(/\/$/, "");
+// Con STATIC_DATA_PRUNE=1 los slices no estan en el export local (los sirve
+// el Worker desde R2 en produccion); el 404 local de esas rutas es esperado
+// y no se reporta como falla de consola/red. El contrato productivo se
+// verifica por fetch directo contra el dominio publicado.
+const slicesPruned = process.env.STATIC_DATA_PRUNE === "1";
+const isPrunedSliceUrl = (url) => slicesPruned && /\/data\/(?:cruces|remuneraciones-38bis)\//.test(url ?? "");
 const apiBaseUrl = (process.env.VERIFY_API_URL || baseUrl).replace(/\/$/, "");
 const outputDir = process.env.THEME_SCREENSHOTS_DIR || join(process.cwd(), "artifacts", "themes");
 const routes = [
@@ -32,9 +38,11 @@ for (const [routeName, route] of routes) {
     const page = await context.newPage();
     const consoleErrors = [];
     const failedResponses = [];
-    page.on("console", (message) => { if (message.type() === "error") consoleErrors.push(message.text()); });
+    page.on("console", (message) => {
+      if (message.type() === "error" && !isPrunedSliceUrl(message.location()?.url ?? "")) consoleErrors.push(message.text());
+    });
     page.on("response", (response) => {
-      if (response.status() >= 400) failedResponses.push(`${response.status()} ${response.url()}`);
+      if (response.status() >= 400 && !isPrunedSliceUrl(response.url())) failedResponses.push(`${response.status()} ${response.url()}`);
     });
     if (apiBaseUrl !== baseUrl) {
       await page.route(`${baseUrl}/api/**`, async (route) => {
