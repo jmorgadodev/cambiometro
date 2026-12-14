@@ -24,6 +24,19 @@ async function walk(dir) {
 await walk(out);
 console.log(`Removed ${removed} non-public Next static metadata files.`);
 
+// El despliegue de Pages rechaza exportaciones sobre 20.000 archivos: el
+// conteo restante debe quedar visible en el log de cada build.
+let remaining = 0;
+async function countFiles(dir) {
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    if (entry.isDirectory()) await countFiles(join(dir, entry.name));
+    else remaining += 1;
+  }
+}
+await countFiles(out);
+console.log(`Pages export files after prune: ${remaining} (limit: 20000).`);
+if (remaining > 20_000) throw new Error(`PAGES_EXPORT_FILE_LIMIT_EXCEEDED: ${remaining} > 20000`);
+
 // Historical copies of party logos were exposed at /partidos/<sigla>.svg,
 // but the interface has always used the canonical /logos/partidos paths.
 // Drop only byte-identical copies from the Pages export; keep their source

@@ -6,7 +6,9 @@ const inputPath = path.join(root, "data", "remuneraciones-38bis-publico.json");
 const historyPath = path.join(root, "data", "remuneraciones-38bis-publico-historico.json");
 const outputDir = path.join(root, "public", "data", "remuneraciones-38bis");
 const historyOutputDir = path.join(outputDir, "history");
-const pageSize = 40;
+// 160 filas por archivo: el export completo debe quedar bajo el limite de
+// 20.000 archivos por despliegue de Cloudflare Pages (ver prune-next-static-artifacts.mjs).
+const pageSize = 160;
 const release = JSON.parse(fs.readFileSync(inputPath, "utf8"));
 const rows = Array.isArray(release.registros) ? release.registros : (release.congreso ?? []);
 const historical = fs.existsSync(historyPath) ? JSON.parse(fs.readFileSync(historyPath, "utf8")) : { periodos: [] };
