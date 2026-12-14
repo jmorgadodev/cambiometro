@@ -406,6 +406,8 @@ jobs:
 
       - name: Verificar export estático y censo
         working-directory: transparencia-app
+        env:
+          STATIC_DATA_PRUNE: ${{ vars.STATIC_DATA_PRUNE }}
         run: node scripts/verify-static-export.mjs
 
       - name: Verificar release de transferencias

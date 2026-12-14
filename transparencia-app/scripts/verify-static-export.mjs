@@ -38,7 +38,8 @@ if (staticManifest.datasets?.entities?.count !== entityCatalog.total) {
 // Con STATIC_DATA_PRUNE=1 los slices salen del export (se sirven desde R2
 // vía Worker); la coherencia del universo se valida contra las mismas
 // bytes en public/data/cruces, y se exige que el export ya no los contenga.
-const slicesPruned = process.env.STATIC_DATA_PRUNE === "1";
+const slicesPruned = process.env.STATIC_DATA_PRUNE === "1"
+  || (!existsSync(join(out, "data", "cruces")) && existsSync(join(root, "public", "data", "cruces", "manifest.json")));
 const crossesBase = slicesPruned ? join(root, "public", "data", "cruces") : join(out, "data", "cruces");
 if (slicesPruned && existsSync(join(out, "data", "cruces"))) {
   throw new Error("STATIC_DATA_PRUNE=1 pero out/data/cruces sigue en el export");

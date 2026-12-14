@@ -299,6 +299,8 @@ jobs:
       - name: Verificar export, datos y fichas
         run: npm run pages:verify && npm run api:typecheck && npm run api:size
         working-directory: transparencia-app
+        env:
+          STATIC_DATA_PRUNE: ${{ vars.STATIC_DATA_PRUNE }}
 
       - name: Instalar navegador para E2E
         run: npx playwright install --with-deps chromium
