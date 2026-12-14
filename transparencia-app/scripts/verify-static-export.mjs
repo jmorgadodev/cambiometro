@@ -35,7 +35,15 @@ const entityCatalog = JSON.parse(readFileSync(join(root, "data", "generated", "e
 if (staticManifest.datasets?.entities?.count !== entityCatalog.total) {
   throw new Error(`Universo de entidades incoherente: manifest=${staticManifest.datasets?.entities?.count} catalog=${entityCatalog.total}`);
 }
-const crossesManifestPath = join(out, "data", "cruces", "manifest.json");
+// Con STATIC_DATA_PRUNE=1 los slices salen del export (se sirven desde R2
+// vía Worker); la coherencia del universo se valida contra las mismas
+// bytes en public/data/cruces, y se exige que el export ya no los contenga.
+const slicesPruned = process.env.STATIC_DATA_PRUNE === "1";
+const crossesBase = slicesPruned ? join(root, "public", "data", "cruces") : join(out, "data", "cruces");
+if (slicesPruned && existsSync(join(out, "data", "cruces"))) {
+  throw new Error("STATIC_DATA_PRUNE=1 pero out/data/cruces sigue en el export");
+}
+const crossesManifestPath = join(crossesBase, "manifest.json");
 if (!existsSync(crossesManifestPath)) throw new Error("Falta manifiesto estático de cruces");
 const crossesManifest = JSON.parse(readFileSync(crossesManifestPath, "utf8"));
 if (!Array.isArray(crossesManifest.pages) || crossesManifest.pages.length !== crossesManifest.totalPages) {
@@ -43,7 +51,7 @@ if (!Array.isArray(crossesManifest.pages) || crossesManifest.pages.length !== cr
 }
 let crossesRows = 0;
 for (const page of crossesManifest.pages) {
-  const pagePath = join(out, "data", "cruces", page);
+  const pagePath = join(crossesBase, page);
   if (!existsSync(pagePath)) throw new Error(`Falta página estática de cruces: ${page}`);
   const rows = JSON.parse(readFileSync(pagePath, "utf8"));
   if (!Array.isArray(rows)) throw new Error(`Página estática de cruces inválida: ${page}`);
@@ -56,7 +64,7 @@ if (crossesManifest.searchIndex?.buckets) {
   const bucketEntries = Object.entries(crossesManifest.searchIndex.buckets);
   if (bucketEntries.length === 0) throw new Error("Índice de búsqueda de cruces vacío");
   for (const [bucket, filename] of bucketEntries) {
-    const searchIndexPath = join(out, "data", "cruces", filename);
+    const searchIndexPath = join(crossesBase, filename);
     if (!existsSync(searchIndexPath)) throw new Error(`Falta bloque de búsqueda de cruces: ${bucket}`);
     const searchRows = JSON.parse(readFileSync(searchIndexPath, "utf8"));
     if (!searchRows || Array.isArray(searchRows) || typeof searchRows !== "object") {
