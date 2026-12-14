@@ -18,6 +18,13 @@ function aliasesFor(comuna) {
     `municipio ${name}`,
     `municipalidad de ${compactName}`,
     `municipalidad ${compactName}`,
+    // Corporaciones municipales de educación y salud: reportan su personal
+    // al CPLT bajo el nombre de la corporación, no de la municipalidad
+    // (p. ej. Corporación de Educación y Salud de Las Condes).
+    `corporacion de educacion y salud de ${name}`,
+    `corporacion de educacion y salud ${name}`,
+    `corporacion de educacion y salud de ${compactName}`,
+    `corporacion municipal de ${name}`,
   ];
 }
 
