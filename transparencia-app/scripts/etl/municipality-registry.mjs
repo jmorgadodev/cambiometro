@@ -66,6 +66,7 @@ export function createMunicipalityRegistry(communes) {
   // (verificadas en la cobertura CPLT publicada: sin alias quedan como
   // organismo central `org-*` y la ficha comunal aparece sin personal).
   aliases.set("corporacion municipal deportiva cultural y de fomento productivo de alto hospicio", "muni-altohospicio");
+  aliases.set("corporacion municipal deportiva cultural y de fomento productivo alto hospicio", "muni-altohospicio");
   aliases.set("corporacion municipal de desarrollo social de calama comdes", "muni-calama");
   aliases.set("corporacion de educacion salud y atencion de menores chonchi chiloe", "muni-chonchi");
 

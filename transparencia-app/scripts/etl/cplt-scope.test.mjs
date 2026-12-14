@@ -34,6 +34,7 @@ describe("alcance de nóminas CPLT", () => {
     ["Corporación de Desarrollo Social de la Municipalidad de Independencia", "muni-independencia"],
     ["Corporación Municipal de Desarrollo Social de Calama", "muni-calama"],
     ["Corporación de Educación Salud y Atención de Menores Chonchi Chiloé", "muni-chonchi"],
+    ["Corporación Municipal Deportiva Cultural y de Fomento Productivo Alto Hospicio", "muni-altohospicio"],
   ])("acepta %s en alcance municipal y lo excluye del central", (organization, id) => {
     const { communes } = JSON.parse(readFileSync(new URL("../../data/catalog/communes.json", import.meta.url), "utf8"));
     expect(createMunicipalityRegistry(communes).resolve(organization)).toBe(id);
