@@ -31,6 +31,8 @@ describe("alcance de nóminas CPLT", () => {
     ["Corporación de Educación y Salud de Las Condes", "muni-lascondes"],
     ["Corporación Municipal de Providencia", "muni-providencia"],
     ["Corporación Municipal de Desarrollo Social de Calama COMDES", "muni-calama"],
+    ["Corporación de Desarrollo Social de la Municipalidad de Independencia", "muni-independencia"],
+    ["Corporación Municipal de Desarrollo Social de Calama", "muni-calama"],
     ["Corporación de Educación Salud y Atención de Menores Chonchi Chiloé", "muni-chonchi"],
   ])("acepta %s en alcance municipal y lo excluye del central", (organization, id) => {
     const { communes } = JSON.parse(readFileSync(new URL("../../data/catalog/communes.json", import.meta.url), "utf8"));

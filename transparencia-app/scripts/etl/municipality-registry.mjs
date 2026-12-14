@@ -25,6 +25,16 @@ function aliasesFor(comuna) {
     `corporacion de educacion y salud ${name}`,
     `corporacion de educacion y salud de ${compactName}`,
     `corporacion municipal de ${name}`,
+    // Corporaciones de desarrollo social: el alcance municipal las acepta
+    // (`corporacion de desarrollo social`), pero sin alias un nombre como
+    // "Corporación de Desarrollo Social de la Municipalidad de Independencia"
+    // contiene "municipalidad" y el stream abortaba al final con
+    // CPLT_UNKNOWN_MUNICIPALITIES tras procesar el CSV completo.
+    `corporacion de desarrollo social de ${name}`,
+    `corporacion de desarrollo social de la municipalidad de ${name}`,
+    `corporacion de desarrollo social ${name}`,
+    `corporacion municipal de desarrollo social de ${name}`,
+    `corporacion municipal de desarrollo social de la municipalidad de ${name}`,
   ];
 }
 
