@@ -173,6 +173,8 @@ export default function MunicipalidadDetailDashboardClient({
     fecha_termino: payrollCandidate.fecha_termino ?? null,
     fuente: payrollCandidate.fuente ?? null,
     periodo: payrollCandidate.periodo ?? ("fuente_periodo" in payrollCandidate ? payrollCandidate.fuente_periodo ?? null : null),
+    partido_alcalde: "partido_alcalde" in payrollCandidate ? payrollCandidate.partido_alcalde ?? null : null,
+    fuente_tipo: "fuente_tipo" in payrollCandidate ? payrollCandidate.fuente_tipo ?? null : null,
   } : null;
   const alcalde: AlcaldeData | null = payrollAlcalde ?? (verifiedAlcalde ? {
     nombre: verifiedAlcalde.nombre,
