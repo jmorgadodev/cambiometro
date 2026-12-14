@@ -13,6 +13,7 @@ export interface AlcaldiaRow {
   formacion?: string | null;
   fecha_ingreso?: string | null;
   fuente?: string | null;
+  fuente_tipo?: string | null;
 }
 
 export function latestPublishedPayrollPeriod(data: { periodo_cplt_reciente?: string | null; periodos_disponibles?: Array<{ periodo: string }> }): string | null {
@@ -75,7 +76,18 @@ export function resolvePublishedAlcaldia<T extends AlcaldiaRow, U extends Alcald
 }, selectedPeriod?: string): T | U | null {
   const period = selectedPeriod ?? [data.periodo_cplt_reciente, ...(data.periodos_disponibles ?? []).map(item => item.periodo)]
     .filter((value): value is string => /^\d{4}-(0[1-9]|1[0-2])$/.test(value ?? "")).sort().at(-1);
-  if (data.alcaldia_registros) return selectPublishedAlcaldia(data.alcaldia_registros, period);
+  if (data.alcaldia_registros) {
+    const selected = selectPublishedAlcaldia(data.alcaldia_registros, period);
+    if (selected) return selected;
+    // Respaldo curado (escala municipal o Autoridades) cuando la nómina CPLT
+    // no trae registro de alcaldía en el corte: se resuelve en su propio
+    // período, sin relajar la semántica estricta de los registros CPLT.
+    const extra = data.alcalde;
+    if (extra && (extra.fuente_tipo === "escala" || extra.fuente_tipo === "autoridades")) {
+      return selectPublishedAlcaldia([extra], extra.periodo ?? period) ?? extra;
+    }
+    return null;
+  }
   // Legacy aggregates contain a partial top-five list. This is an observed payroll
   // record, never proof of legal incumbency or complete coverage of the office.
   const observed = data.top_remuneraciones_por_periodo?.[period ?? ""]?.filter(isAlcaldiaRole) ?? [];

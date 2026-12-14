@@ -539,7 +539,7 @@ export default function MunicipalidadDetailDashboardClient({
                 marginTop: "0.25rem",
               }}
             >
-              {alcalde?.periodo ? `Corte CPLT ${alcalde.periodo}` : payrollStatus === "multiple"
+              {alcalde?.periodo ? (alcalde.fuente_tipo === "escala" ? `Escala municipal · ${alcalde.periodo}` : alcalde.fuente_tipo === "autoridades" ? `Portal de Transparencia · ${alcalde.periodo}` : `Corte CPLT ${alcalde.periodo}`) : payrollStatus === "multiple"
                 ? `Varios registros de alcaldía · ${selectedPeriod || "corte no informado"}`
                 : `Sin registro de remuneración de alcaldía en el corte · ${selectedPeriod || "corte no informado"}`}
             </div>

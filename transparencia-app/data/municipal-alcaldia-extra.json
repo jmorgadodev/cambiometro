@@ -1,0 +1,62 @@
+{
+  "schemaVersion": 1,
+  "reviewedAt": "2026-12-13",
+  "descripcion": "Remuneración bruta de alcaldes que no figuran en la nómina CPLT consolidada, desde fuentes oficiales por comuna (escala municipal propia o sección Autoridades del Portal de Transparencia). Solo se publica la bruta: la líquida varía por persona y no es comparable. Una entrada solo se usa cuando la nómina CPLT no trae registro de alcaldía para la comuna.",
+  "entries": [
+    {
+      "muniId": "muni-lascondes",
+      "nombre": "Catalina San Martín Cavada",
+      "bruta": 9118277,
+      "liquida": null,
+      "grado": "1",
+      "mes": "2026-06",
+      "fuenteTipo": "escala",
+      "url": "https://archivos.lascondes.cl/descargas/transparencia/personal.remuneraciones/escala/2026/ESC.SUELDOS-REAJUSTE-JUNIO-202.xlsx",
+      "nota": "Escala de sueldos municipal de Las Condes, reajuste junio 2026 (Ley 21.806), columna TOTAL HABERES; la página de Personal y Remuneraciones se actualizó el 11-12-2026. La municipalidad central no aparece en el consolidado CPLT ni vía su corporación de educación y salud."
+    },
+    {
+      "muniId": "muni-lampa",
+      "nombre": null,
+      "bruta": 7704918,
+      "liquida": null,
+      "grado": null,
+      "mes": "2026-10",
+      "fuenteTipo": "autoridades",
+      "url": "https://www.portaltransparencia.cl/PortalPdT/directorio-de-organismos-regulados/?org=MU132",
+      "nota": "Sección Autoridades de elección popular del Portal de Transparencia (vista por comuna), revisada el 12-12-2026; el alcalde no figura en la nómina CPLT 2026."
+    },
+    {
+      "muniId": "muni-mostazal",
+      "nombre": null,
+      "bruta": 7459849,
+      "liquida": null,
+      "grado": null,
+      "mes": "2026-09",
+      "fuenteTipo": "autoridades",
+      "url": "https://www.portaltransparencia.cl/PortalPdT/directorio-de-organismos-regulados/?org=MU176",
+      "nota": "Sección Autoridades de elección popular del Portal de Transparencia (vista por comuna), revisada el 12-12-2026; el alcalde no figura en la nómina CPLT 2026."
+    },
+    {
+      "muniId": "muni-pichidegua",
+      "nombre": null,
+      "bruta": 9417902,
+      "liquida": null,
+      "grado": null,
+      "mes": "2026-10",
+      "fuenteTipo": "autoridades",
+      "url": "https://www.portaltransparencia.cl/PortalPdT/directorio-de-organismos-regulados/?org=MU218",
+      "nota": "Sección Autoridades de elección popular del Portal de Transparencia (vista por comuna), revisada el 12-12-2026; el alcalde no figura en la nómina CPLT 2026."
+    },
+    {
+      "muniId": "muni-santabarbara",
+      "nombre": null,
+      "bruta": 6670364,
+      "liquida": null,
+      "grado": "5",
+      "mes": "2026-06",
+      "fuenteTipo": "escala",
+      "url": "https://transparencia.santabarbara.cl/",
+      "nota": "Escala de Remuneraciones municipal de Santa Bárbara: ALCALDE grado 5, remuneración bruta mensualizada vigente desde junio 2026 (actualización 11-12-2026); el alcalde no figura en la nómina CPLT 2026."
+    }
+  ]
+}

@@ -120,6 +120,14 @@ if (cpltSelection) {
   console.log("No se encontró un release CPLT municipal con nóminas no vacías.");
 }
 
+// Respaldo curado de alcaldías sin fila en la nómina CPLT (escala municipal o
+// sección Autoridades del Portal de Transparencia), revisado por comuna.
+const alcaldiaExtraByMuni = new Map();
+try {
+  const extraDoc = JSON.parse(fs.readFileSync(path.join(root, "data", "municipal-alcaldia-extra.json"), "utf8"));
+  for (const entry of extraDoc.entries ?? []) if (entry?.muniId) alcaldiaExtraByMuni.set(entry.muniId, entry);
+} catch {}
+
 // 5. Las autoridades sólo se incorporan desde filas oficiales CPLT verificables.
 // 6. Ensamblaje Principal de las 346 Municipalidades
 const output = {};
@@ -153,7 +161,31 @@ for (const muni of MUNICIPALIDADES_SEED) {
         fuente: alcaldeRecord.url ?? alcaldeRecord.fuente ?? null,
         periodo: alcaldeRecord.periodo ?? alcaldeRecord.fuente_periodo ?? null,
         partido_alcalde: muni.partido_alcalde ?? null,
+        fuente_tipo: "cplt",
   }));
+
+  const extraAlcaldia = alcaldiaExtraByMuni.get(muni.id) ?? null;
+  let extraAlcaldiaRecord = null;
+  if (extraAlcaldia && alcaldia_registros.length === 0) {
+    extraAlcaldiaRecord = {
+      id: `extra-${muni.id}`,
+      nombre: extraAlcaldia.nombre ?? null,
+      cargo: "ALCALDE",
+      estamento: null,
+      remuneracion_bruta: extraAlcaldia.bruta,
+      remuneracion_liquida: extraAlcaldia.liquida ?? null,
+      grado_eus: extraAlcaldia.grado ?? null,
+      formacion: null,
+      fecha_ingreso: extraAlcaldia.inicioIso ?? null,
+      fecha_termino: null,
+      observaciones: extraAlcaldia.nota ?? null,
+      fuente: extraAlcaldia.url ?? null,
+      periodo: extraAlcaldia.mes ?? null,
+      partido_alcalde: muni.partido_alcalde ?? null,
+      fuente_tipo: extraAlcaldia.fuenteTipo ?? null,
+    };
+    alcaldia_registros.push(extraAlcaldiaRecord);
+  }
 
   // --- B. PRESUPUESTO SINIM ---
   const presupuesto = sinim?.budget ? { cut, ...sinim.budget } : null;
@@ -428,6 +460,8 @@ for (const muni of MUNICIPALIDADES_SEED) {
   // --- F. CONCEJO MUNICIPAL SERVEL 2024 ---
   // Cero datos sintéticos: si no hay ingesta oficial SERVEL verificada, se deja en estado honesto de ingestión
   const concejales = [];
+
+  alcalde ??= extraAlcaldiaRecord;
 
   output[muni.id] = {
     id: muni.id,
