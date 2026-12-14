@@ -7,7 +7,9 @@ import type { CrossEdge } from "@/lib/data-contracts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const outputDir = join(root, "public", "data", "cruces");
-const pageSize = 50;
+// 200 filas por archivo: el export completo debe quedar bajo el limite de
+// 20.000 archivos por despliegue de Cloudflare Pages (ver prune-next-static-artifacts.mjs).
+const pageSize = 200;
 
 export function createCrossSearchBucket(): Record<string, number[]> {
   return Object.create(null);
