@@ -9,15 +9,28 @@ export function changedManifestEntries(entries, previous) {
   });
 }
 
-export async function createR2ManifestClient({ accountId, token }) {
+export async function createR2ManifestClient({ accountId, token, fetchImpl = fetch, maxAttempts = 3, retryDelayMs = 1500 }) {
   if (!accountId || !token) throw new Error("R2_MANIFEST_CREDENTIALS_REQUIRED");
-  const response = await fetch("https://api.cloudflare.com/client/v4/user/tokens/verify", {
-    headers: { Authorization: `${"Bea"}rer ${token}` }, signal: AbortSignal.timeout(30_000),
-  });
-  const payload = await response.json();
-  if (!response.ok || !payload.success || payload.result?.status !== "active" || !payload.result?.id) {
-    throw new Error("R2_MANIFEST_TOKEN_VERIFY_FAILED");
+  // La verificacion del token es un GET de control sin efectos: un error
+  // transitorio de la API de Cloudflare (5xx/429/red) no debe abortar un
+  // ETL o despliegue completo (falla observada en corrida push 49308805915).
+  let payload = null;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const response = await fetchImpl("https://api.cloudflare.com/client/v4/user/tokens/verify", {
+        headers: { Authorization: `${"Bea"}rer ${token}` }, signal: AbortSignal.timeout(30_000),
+      });
+      const candidate = await response.json().catch(() => null);
+      if (response.ok && candidate?.success && candidate.result?.status === "active" && candidate.result?.id) {
+        payload = candidate;
+        break;
+      }
+    } catch {}
+    if (attempt < maxAttempts && retryDelayMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, retryDelayMs * attempt));
+    }
   }
+  if (!payload) throw new Error("R2_MANIFEST_TOKEN_VERIFY_FAILED");
   const client = new AwsClient({ accessKeyId: payload.result.id,
     secretAccessKey: createHash("sha256").update(token).digest("hex"), service: "s3", region: "auto" });
   return { url: (bucket, key) => `https://${accountId}.r2.cloudflarestorage.com/${encodeURIComponent(bucket)}/${key.split("/").map(encodeURIComponent).join("/")}`,

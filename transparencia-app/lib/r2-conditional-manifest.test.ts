@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readConditionalManifest, putConditionalManifest, changedManifestEntries } from "../scripts/etl/r2-conditional-manifest.mjs";
+import { createR2ManifestClient, readConditionalManifest, putConditionalManifest, changedManifestEntries } from "../scripts/etl/r2-conditional-manifest.mjs";
 
 describe("publicación condicional del manifiesto R2", () => {
   it("conserva referencias de contenido idéntico sin generar otro release", () => {
@@ -26,6 +26,24 @@ describe("publicación condicional del manifiesto R2", () => {
     const current = await readConditionalManifest({ url: "https://r2.test/manifest", fetchImpl });
     await putConditionalManifest({ url: "https://r2.test/manifest", etag: current.etag, body: JSON.stringify({ ...current.manifest, b: "new" }), fetchImpl });
     expect(stored).toEqual({ a: "new", b: "new" });
+  });
+
+  it("reintenta la verificación del token ante un error transitorio de la API", async () => {
+    let attempts = 0;
+    const transientFetch: typeof fetch = async () => {
+      attempts++;
+      if (attempts === 1) return Response.json({ success: false }, { status: 503 });
+      return Response.json({ success: true, result: { status: "active", id: "token-id" } });
+    };
+    const client = await createR2ManifestClient({ accountId: "acct", token: "tok", fetchImpl: transientFetch, retryDelayMs: 0 });
+    expect(attempts).toBe(2);
+    expect(client.url("bucket", "a/b.json")).toContain("bucket/a/b.json");
+
+    let failures = 0;
+    const alwaysDown: typeof fetch = async () => { failures++; throw new Error("ECONNRESET"); };
+    await expect(createR2ManifestClient({ accountId: "acct", token: "tok", fetchImpl: alwaysDown, retryDelayMs: 0 }))
+      .rejects.toThrow("R2_MANIFEST_TOKEN_VERIFY_FAILED");
+    expect(failures).toBe(3);
   });
 
   it("detiene lecturas denegadas y ETags ausentes sin realizar PUT", async () => {
