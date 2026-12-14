@@ -71,8 +71,10 @@ const RETAINABLE_EXPENSE_SUBSET_PATHS = new Set([
   "data/lake-subsets/gastos-senado.subset.json",
 ]);
 
+const PAGES_SLICE_PATH = /^public\/data\/(?:cruces|remuneraciones-38bis)\/.+\.json$/;
+
 function allowedStaticPath(relativePath) {
-  return STATIC_SITE_FILE_PATHS.includes(relativePath) || EXPENSE_PERIOD_PATH.test(relativePath);
+  return STATIC_SITE_FILE_PATHS.includes(relativePath) || EXPENSE_PERIOD_PATH.test(relativePath) || PAGES_SLICE_PATH.test(relativePath);
 }
 
 function expensePeriodFiles(root) {
@@ -266,7 +268,7 @@ export function assertStaticInputManifest(manifest) {
     if (!allowedStaticPath(file.path)) throw new Error(`STATIC_INPUT_MANIFEST_PATH_NOT_ALLOWED: ${file.path}`);
     if (paths.has(file.path)) throw new Error(`STATIC_INPUT_MANIFEST_DUPLICATE: ${file.path}`);
     paths.add(file.path);
-    if (!/^projections\/static-site-v1\/releases\/[a-f0-9]{64}\/data\//.test(file.key)) {
+    if (!/^projections\/static-site-v1\/releases\/[a-f0-9]{64}\/(?:data|public\/data)\//.test(file.key)) {
       throw new Error(`STATIC_INPUT_MANIFEST_KEY_INVALID: ${file.key}`);
     }
     if (!Number.isSafeInteger(file.size) || file.size < 1 || !/^[a-f0-9]{64}$/.test(file.checksumSha256)) {
