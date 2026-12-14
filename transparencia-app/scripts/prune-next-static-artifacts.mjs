@@ -1,4 +1,4 @@
-import { readFile, readdir, unlink } from "node:fs/promises";
+import { readFile, readdir, rm, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -23,6 +23,15 @@ async function walk(dir) {
 }
 await walk(out);
 console.log(`Removed ${removed} non-public Next static metadata files.`);
+
+// Con STATIC_DATA_PRUNE=1 los slices ya publicados en R2 (grupo pages-slices)
+// se sirven vía Worker y salen del export de Pages para no contar en el limite.
+if (process.env.STATIC_DATA_PRUNE === "1") {
+  for (const dir of ["cruces", "remuneraciones-38bis"]) {
+    await rm(join(out, "data", dir), { recursive: true, force: true });
+  }
+  console.log("Removed Pages-served data slices (STATIC_DATA_PRUNE=1); served from R2 via Worker.");
+}
 
 // El despliegue de Pages rechaza exportaciones sobre 20.000 archivos: el
 // conteo restante debe quedar visible en el log de cada build.

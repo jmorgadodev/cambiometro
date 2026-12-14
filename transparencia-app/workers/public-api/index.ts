@@ -37,6 +37,8 @@ export interface Env {
    * a D1 fallback can consume the shared account rows_read quota.
    */
   ALLOW_PUBLIC_D1_READS?: string;
+  /** Sirve /data/cruces/* y /data/remuneraciones-38bis/* desde el release-manifest de R2 (fallback a Pages si falta). */
+  STATIC_DATA_FROM_R2?: string;
   EMAIL?: EmailSender;
   TURNSTILE_SECRET_KEY?: string;
   READ_ONLY_PREVIEW?: string;
@@ -2531,11 +2533,62 @@ async function requestSubmission(request: Request, env: Env) {
   return json({ data: { id, estado: "recibida", notificacion: "enviada" } }, { status: 201, headers: { "Cache-Control": "no-store" } });
 }
 
+const STATIC_SLICE_PREFIXES = ["/data/cruces/", "/data/remuneraciones-38bis/"] as const;
+const STATIC_SLICE_MANIFEST_KEY = "projections/static-site-v1/manifest.json";
+const sliceManifestCache = new WeakMap<object, { at: number; entries: Map<string, string> }>();
+
+async function loadSliceManifest(env: Env): Promise<Map<string, string> | null> {
+  if (!env.PUBLIC_DATA) return null;
+  const cached = sliceManifestCache.get(env.PUBLIC_DATA);
+  if (cached && Date.now() - cached.at < 60_000) return cached.entries;
+  const object = await env.PUBLIC_DATA.get(STATIC_SLICE_MANIFEST_KEY).catch(() => null);
+  if (!object) return null;
+  const manifest = await object.json().catch(() => null) as { files?: Array<{ path?: string; key?: string }> } | null;
+  if (!manifest?.files?.length) return null;
+  const entries = new Map<string, string>();
+  for (const file of manifest.files) {
+    if (typeof file?.path === "string" && typeof file?.key === "string") entries.set(file.path, file.key);
+  }
+  sliceManifestCache.set(env.PUBLIC_DATA, { at: Date.now(), entries });
+  return entries;
+}
+
+/**
+ * Slices estáticos publicados en el release-manifest de R2. Si el flag está
+ * apagado o el archivo no está en el manifiesto, se delega al asset de Pages
+ * (fetch al origen), así la migración es reversible por configuración.
+ */
+async function serveStaticDataSlice(path: string, env: Env): Promise<Response | null> {
+  if (env.STATIC_DATA_FROM_R2 !== "1") return null;
+  if (!STATIC_SLICE_PREFIXES.some((prefix) => path.startsWith(prefix))) return null;
+  const entries = await loadSliceManifest(env);
+  const key = entries?.get(`public${path}`);
+  if (!key || !env.PUBLIC_DATA) return null;
+  const object = await env.PUBLIC_DATA.get(key).catch(() => null);
+  if (!object) return null;
+  const body = await object.arrayBuffer();
+  return new Response(body, {
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "public, max-age=31536000, immutable",
+      "Access-Control-Allow-Origin": "*",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     const path = url.pathname.replace(/\/$/, "") || "/";
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: JSON_HEADERS });
+    if (request.method === "GET" && STATIC_SLICE_PREFIXES.some((prefix) => path.startsWith(prefix))) {
+      const served = await serveStaticDataSlice(path, env).catch(() => null);
+      if (served) return served;
+      // Sin flag o sin entrada en el manifiesto, responde el asset de Pages:
+      // la ruta nunca debe degradar a un 404 del Worker.
+      return fetch(request);
+    }
     if (path === "/api/push") return request.method === "GET" ? json({ enabled: false }) : failure("METHOD_NOT_ALLOWED", "Método no permitido.", 405);
     if (path === "/api/og/site") return svgResponse("Transparencia pública de Chile");
     if (path.startsWith("/api/og/")) return svgResponse("Ficha pública");

@@ -93,13 +93,32 @@ if (!localOnly) {
         { bucket, key: manifestKey, size: Buffer.byteLength(manifestText) },
       ],
     });
-    for (const entry of freshEntries) {
+    // Publicaciones grandes (slices de Pages): PUT directo por cliente S3 con
+    // concurrencia acotada; el camino wrangler por archivo queda para sets chicos.
+    const useBulkUpload = freshEntries.length > 40;
+    const uploadEntry = async (entry) => {
       const source = resolveSafeStaticPath(root, entry.path);
       const content = readFileSync(source);
       assertStaticInputContentQuality(entry.path, content);
+      if (useBulkUpload) {
+        const response = await client.fetch(client.url(bucket, entry.key), {
+          method: "PUT",
+          body: content,
+          headers: { "Content-Type": "application/json" },
+        });
+        if (!response.ok) throw new Error(`R2_SLICE_PUT_FAILED:${entry.path}:${response.status}`);
+        return;
+      }
       const staged = join(releaseDir, entry.path.replaceAll("/", "__"));
       writeFileSync(staged, content);
       runWrangler(["r2", "object", "put", `${bucket}/${entry.key}`, "--file", staged, "--content-type", "application/json"]);
+    };
+    if (useBulkUpload) {
+      for (let offset = 0; offset < freshEntries.length; offset += 8) {
+        await Promise.all(freshEntries.slice(offset, offset + 8).map(uploadEntry));
+      }
+    } else {
+      for (const entry of freshEntries) await uploadEntry(entry);
     }
     await putConditionalManifest({ url: manifestUrl, etag, body: manifestText, fetchImpl: client.fetch });
   }

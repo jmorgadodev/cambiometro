@@ -71,6 +71,27 @@ describe("static site input release", () => {
     }
   });
 
+  it("expande el grupo pages-slices a los JSON generados de cruces y 38 bis", () => {
+    const root = mkdtempSync(join(tmpdir(), "cambiometro-pages-slices-"));
+    try {
+      for (const [dir, file] of [["public/data/cruces", "manifest.json"], ["public/data/cruces", "p-0001.json"], ["public/data/remuneraciones-38bis", "manifest.json"], ["public/data/remuneraciones-38bis/history", "index.json"]]) {
+        const target = join(root, dir, file);
+        mkdirSync(join(target, ".."), { recursive: true });
+        writeFileSync(target, "{}\n", "utf8");
+      }
+      writeFileSync(join(root, "public/data/cruces/nota.txt"), "no-json", "utf8");
+      const requested = parseRequestedStaticFiles({ groups: ["pages-slices"], root });
+      assert.deepEqual(requested, [
+        "public/data/cruces/manifest.json",
+        "public/data/cruces/p-0001.json",
+        "public/data/remuneraciones-38bis/history/index.json",
+        "public/data/remuneraciones-38bis/manifest.json",
+      ]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("reutiliza la misma clave R2 para un fragmento mensual sin cambios", () => {
     const root = mkdtempSync(join(tmpdir(), "cambiometro-expense-period-key-"));
     try {

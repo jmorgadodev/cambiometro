@@ -394,7 +394,16 @@ jobs:
           NEXT_PUBLIC_GTM_ID: ${{ vars.NEXT_PUBLIC_GTM_ID }}
           NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION: ${{ vars.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION }}
           NEXT_PUBLIC_TURNSTILE_SITE_KEY: ${{ vars.NEXT_PUBLIC_TURNSTILE_SITE_KEY }}
+          STATIC_DATA_PRUNE: ${{ vars.STATIC_DATA_PRUNE }}
         run: npm run pages:build
+
+      - name: Publicar slices de datos en R2
+        if: vars.STATIC_DATA_PUBLISH == '1'
+        working-directory: transparencia-app
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_DATA_API_TOKEN }}
+        run: npm run data:publish:static -- --groups pages-slices
 
       - name: Verificar coherencia con el release API de R2
         working-directory: transparencia-app
