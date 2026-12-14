@@ -166,7 +166,13 @@ for (const muni of MUNICIPALIDADES_SEED) {
 
   const extraAlcaldia = alcaldiaExtraByMuni.get(muni.id) ?? null;
   let extraAlcaldiaRecord = null;
-  if (extraAlcaldia && alcaldia_registros.length === 0) {
+  // Respaldo aplicable cuando la nómina CPLT no trae alcaldía desde el mes
+  // de la fuente curada (p. ej. Lampa: solo un registro de 2025-12 frente a
+  // un corte 2026-12). Si CPLT ya reporta alcaldía en ese mes o después,
+  // manda la fuente CPLT y no se sintetiza.
+  const hasCpltAlcaldiaDesdeExtra = Boolean(extraAlcaldia?.mes)
+    && alcaldia_registros.some((r) => (r.periodo ?? "") >= extraAlcaldia.mes);
+  if (extraAlcaldia && !hasCpltAlcaldiaDesdeExtra) {
     extraAlcaldiaRecord = {
       id: `extra-${muni.id}`,
       nombre: extraAlcaldia.nombre ?? null,

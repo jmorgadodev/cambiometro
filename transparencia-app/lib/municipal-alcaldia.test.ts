@@ -47,6 +47,12 @@ describe("alcaldía y remuneración del corte publicado", () => {
     expect(resolvePublishedAlcaldia({ alcalde: extra as never, alcaldia_registros: [extra], periodo_cplt_reciente: null, periodos_disponibles: [] })?.remuneracion_bruta).toBe(9118277);
     expect(resolvePublishedAlcaldia({ alcalde: old, alcaldia_registros: [old], periodo_cplt_reciente: "2026-08" })).toBeNull();
   });
+  it("respalda la fuente curada cuando el registro CPLT de alcaldía es anterior al corte (caso Lampa)", () => {
+    const cpltOld = { nombre: "Alcalde Anterior", cargo: "Alcalde", periodo: "2025-12", remuneracion_bruta: 7496607, fuente_tipo: "cplt" };
+    const extra = { nombre: "Alcalde de Ejemplo", cargo: "ALCALDE", periodo: "2026-10", remuneracion_bruta: 7704918, fuente_tipo: "autoridades" };
+    expect(resolvePublishedAlcaldia({ alcalde: extra as never, alcaldia_registros: [cpltOld, extra], periodo_cplt_reciente: "2026-12", periodos_disponibles: [] })?.remuneracion_bruta).toBe(7704918);
+    expect(resolvePublishedAlcaldia({ alcalde: extra as never, alcaldia_registros: [cpltOld, extra], periodo_cplt_reciente: "2026-12", periodos_disponibles: [] }, "2025-12")?.remuneracion_bruta).toBe(7496607);
+  });
   it("no elige entre dos personas en el mismo corte ni asigna una subrogancia a la titularidad", () => {
     expect(selectPublishedAlcaldia([recent, { ...recent, nombre: "Otra persona" }], "2026-08")).toBeNull();
     expect(selectPublishedAlcaldia([{ ...recent, cargo: "Alcaldesa Subrogante" }], "2026-08")).toBeNull();
