@@ -27,7 +27,7 @@ console.log(`Removed ${removed} non-public Next static metadata files.`);
 // Con STATIC_DATA_PRUNE=1 los slices ya publicados en R2 (grupo pages-slices)
 // se sirven vía Worker y salen del export de Pages para no contar en el limite.
 if (process.env.STATIC_DATA_PRUNE === "1") {
-  for (const dir of ["cruces", "remuneraciones-38bis"]) {
+  for (const dir of ["cruces", "remuneraciones-38bis", "transferencias", "remuneraciones-unified"]) {
     await rm(join(out, "data", dir), { recursive: true, force: true });
   }
   console.log("Removed Pages-served data slices (STATIC_DATA_PRUNE=1); served from R2 via Worker.");

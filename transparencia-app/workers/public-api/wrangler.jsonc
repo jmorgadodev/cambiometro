@@ -15,7 +15,9 @@
   "routes": [
     { "pattern": "cambiometro.impulsacv.cl/api/*", "zone_name": "impulsacv.cl" },
     { "pattern": "cambiometro.impulsacv.cl/data/cruces/*", "zone_name": "impulsacv.cl" },
-    { "pattern": "cambiometro.impulsacv.cl/data/remuneraciones-38bis/*", "zone_name": "impulsacv.cl" }
+    { "pattern": "cambiometro.impulsacv.cl/data/remuneraciones-38bis/*", "zone_name": "impulsacv.cl" },
+    { "pattern": "cambiometro.impulsacv.cl/data/transferencias/*", "zone_name": "impulsacv.cl" },
+    { "pattern": "cambiometro.impulsacv.cl/data/remuneraciones-unified/*", "zone_name": "impulsacv.cl" }
   ],
   "d1_databases": [
     {

@@ -37,7 +37,7 @@ export interface Env {
    * a D1 fallback can consume the shared account rows_read quota.
    */
   ALLOW_PUBLIC_D1_READS?: string;
-  /** Sirve /data/cruces/* y /data/remuneraciones-38bis/* desde el release-manifest de R2 (fallback a Pages si falta). */
+  /** Sirve slices /data/* (cruces, 38bis, transferencias, remuneraciones-unified) desde el release-manifest de R2 (fallback a Pages si falta). */
   STATIC_DATA_FROM_R2?: string;
   EMAIL?: EmailSender;
   TURNSTILE_SECRET_KEY?: string;
@@ -2533,7 +2533,7 @@ async function requestSubmission(request: Request, env: Env) {
   return json({ data: { id, estado: "recibida", notificacion: "enviada" } }, { status: 201, headers: { "Cache-Control": "no-store" } });
 }
 
-const STATIC_SLICE_PREFIXES = ["/data/cruces/", "/data/remuneraciones-38bis/"] as const;
+const STATIC_SLICE_PREFIXES = ["/data/cruces/", "/data/remuneraciones-38bis/", "/data/transferencias/", "/data/remuneraciones-unified/"] as const;
 const STATIC_SLICE_MANIFEST_KEY = "projections/static-site-v1/manifest.json";
 const sliceManifestCache = new WeakMap<object, { at: number; entries: Map<string, string> }>();
 

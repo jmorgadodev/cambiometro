@@ -79,9 +79,13 @@ describe("registros públicos R2", () => {
         files: [
           { path: "public/data/cruces/manifest.json", key: "releases/test/public/data/cruces/manifest.json" },
           { path: "public/data/cruces/p-0001.json", key: "releases/test/public/data/cruces/p-0001.json" },
+          { path: "public/data/transferencias/p-0001.json", key: "releases/test/public/data/transferencias/p-0001.json" },
+          { path: "public/data/remuneraciones-unified/manifest.json", key: "releases/test/public/data/remuneraciones-unified/manifest.json" },
         ],
       },
       "releases/test/public/data/cruces/p-0001.json": [{ id: "edge-1" }],
+      "releases/test/public/data/transferencias/p-0001.json": [{ id: "transfer-1" }],
+      "releases/test/public/data/remuneraciones-unified/manifest.json": { dataset: "remuneraciones-unified" },
     });
     const response = await worker.fetch(
       new Request("https://example.test/data/cruces/p-0001.json"),
@@ -90,6 +94,18 @@ describe("registros públicos R2", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual([{ id: "edge-1" }]);
     expect(response.headers.get("Cache-Control")).toContain("immutable");
+    for (const [path, expected] of [
+      ["/data/transferencias/p-0001.json", [{ id: "transfer-1" }]],
+      ["/data/remuneraciones-unified/manifest.json", { dataset: "remuneraciones-unified" }],
+    ] as const) {
+      const migrated = await worker.fetch(
+        new Request(`https://example.test${path}`),
+        { PUBLIC_DATA: bucket as never, STATIC_DATA_FROM_R2: "1" } as never,
+      );
+      expect(migrated.status).toBe(200);
+      expect(await migrated.json()).toEqual(expected);
+      expect(migrated.headers.get("Cache-Control")).toContain("immutable");
+    }
     // Sin flag, delega siempre al asset de Pages (origen), nunca 404 propio.
     vi.stubGlobal("fetch", async () => new Response("asset-pages", { status: 200 }));
     try {
