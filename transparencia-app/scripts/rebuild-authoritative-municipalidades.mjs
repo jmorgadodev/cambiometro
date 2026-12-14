@@ -120,6 +120,25 @@ if (cpltSelection) {
   console.log("No se encontró un release CPLT municipal con nóminas no vacías.");
 }
 
+// Releases ingeridos antes del alias exacto de Alto Hospicio (#870) dejaron
+// a su corporación como organismo `org-*`; la selección solo lista archivos
+// `muni-*`. Se remapea ese archivo conocido a la comuna para que la ficha
+// no quede sin personal hasta la próxima ingesta con fuentes cambiadas
+// (cuando el organismo ya nace como `muni-altohospicio` y este remapeo no
+// encuentra el archivo `org-*`).
+const CPLT_ORG_REMAP = new Map([
+  ["org-corporacion-municipal-deportiva-cultural-y-de-fomento-productivo-alto-hospicio", "muni-altohospicio"],
+]);
+for (const [orgId, muniId] of CPLT_ORG_REMAP) {
+  try {
+    const raw = JSON.parse(fs.readFileSync(path.join(cpltDir, `${orgId}.json`), "utf8"));
+    if (Array.isArray(raw) && raw.length > 0) {
+      cpltStaffMap.set(muniId, [...(cpltStaffMap.get(muniId) ?? []), ...raw]);
+      console.log(`Remapeo CPLT ${orgId} -> ${muniId}: ${raw.length} registros.`);
+    }
+  } catch {}
+}
+
 // Respaldo curado de alcaldías sin fila en la nómina CPLT (escala municipal o
 // sección Autoridades del Portal de Transparencia), revisado por comuna.
 const alcaldiaExtraByMuni = new Map();
