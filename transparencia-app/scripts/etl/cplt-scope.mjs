@@ -17,7 +17,10 @@ export function isMunicipalOrganization(value) {
     .replace(/[\u0300-\u036f]/g, "")
     .trim()
     .toLowerCase();
-  return /^(?:(?:i\.?|ilustre) )?municipalidad\b|^municipio\b/.test(normalized);
+  // Las corporaciones municipales de educación/salud y las corporaciones
+  // municipales reportan la dotación comunal bajo su propio nombre; sin este
+  // patrón el stream municipal las descartaba antes de resolver la comuna.
+  return /^(?:(?:i\.?|ilustre) )?municipalidad\b|^municipio\b|^corporacion (?:municipal|de educacion|de desarrollo social)\b/.test(normalized);
 }
 
 export function acceptsCpltScope(organization, scope) {
