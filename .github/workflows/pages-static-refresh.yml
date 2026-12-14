@@ -387,6 +387,27 @@ jobs:
             transparencia-app/data/municipalidades-list.json
             transparencia-app/public/data/transferencias
 
+      # Igual que en pages-ui-refresh: los agregados municipales se
+      # regeneran desde el release CPLT vigente con el codigo de este
+      # commit, para que un snapshot/cache anterior (o el JSON municipal
+      # publicado por un finalize previo) no pise correcciones del rebuild
+      # (respaldo de alcaldia, remapeos de corporaciones).
+      - name: Regenerar agregados municipales desde el release CPLT
+        working-directory: transparencia-app
+        run: |
+          node scripts/rebuild-authoritative-municipalidades.mjs
+          node -e '
+            const fs = require("node:fs");
+            const data = JSON.parse(fs.readFileSync("data/municipalidades-data.json", "utf8"));
+            const vitacura = data["muni-vitacura"];
+            const paine = data["muni-paine"];
+            const covered = Object.values(data).filter((item) => Number(item?.resumen_personal?.total_funcionarios || 0) > 0).length;
+            if (covered < 300) throw new Error(`MUNICIPAL_DATA_COVERAGE_REGRESSION:${covered}`);
+            if (vitacura?.alcalde?.nombre !== "Camila Merino Catalan") throw new Error("MUNICIPAL_DATA_VITACURA_MISSING");
+            if (paine?.alcalde?.nombre !== "Rodrigo Contreras Gutierrez") throw new Error("MUNICIPAL_DATA_PAINE_MISSING");
+            console.log(JSON.stringify({ covered, vitacura: vitacura.alcalde.nombre, paine: paine.alcalde.nombre }));
+          '
+
       - name: Construir Pages estático
         working-directory: transparencia-app
         env:
