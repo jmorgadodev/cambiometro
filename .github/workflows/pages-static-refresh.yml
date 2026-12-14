@@ -397,14 +397,6 @@ jobs:
           STATIC_DATA_PRUNE: ${{ vars.STATIC_DATA_PRUNE }}
         run: npm run pages:build
 
-      - name: Publicar slices de datos en R2
-        if: vars.STATIC_DATA_PUBLISH == '1'
-        working-directory: transparencia-app
-        env:
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_DATA_API_TOKEN }}
-        run: npm run data:publish:static -- --groups pages-slices
-
       - name: Verificar coherencia con el release API de R2
         working-directory: transparencia-app
         env:
@@ -462,6 +454,17 @@ jobs:
           npx wrangler r2 object get transparencia-public-data/projections/static-site-v1/manifest.json --file .ci-data-version/promotion-static-manifest.json --remote
           node scripts/verify-release-set.mjs --pin out/data/release-set.json --manifest .ci-data-version/promotion-static-manifest.json
 
+      # Después del gate de promoción: publicar los slices reescribe el
+      # manifiesto estático en R2 (nuevo checksum) y el pin del ReleaseSet
+      # debe compararse contra el manifiesto vigente sin cambios propios
+      # intermedios; si no, el gate rechaza siempre con PIN_MISMATCH.
+      - name: Publicar slices de datos en R2
+        if: vars.STATIC_DATA_PUBLISH == '1'
+        working-directory: transparencia-app
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_DATA_API_TOKEN }}
+        run: npm run data:publish:static -- --groups pages-slices
 
       - name: Publicar preview Pages aislado
         if: inputs.preview_branch != ''
