@@ -28,3 +28,10 @@ Rollback en cualquier paso: variables en `0` + redespliegue; el handler con flag
 ## Pendiente tras el corte
 
 Transferencias (`data/transferencias/**`, ~1.194 archivos) y `remuneraciones-unified` (~174) siguen en Pages; migrarlos es el mismo patrón cuando se quiera más margen. El conteo del prune se reporta en cada build como alerta temprana.
+
+## Corte Paso 2 — avance 14-12-2026
+
+1. **Publicación de slices (paso 2 de la secuencia)**: completada. El refresco 49200148111 publicó los slices pero su gate rechazó por pin desfasado —causa propia: el paso de slices reescribía el manifiesto entre el pin y el gate—; el PR #869 movió la publicación después del gate y el refresco automático 49234529831 cerró en verde publicando slices tras la promoción. Manifiesto vigente 07:57Z: 989 archivos, 783 entradas `public/data/**`.
+2. **Staging del Worker**: verificado con el env preview (`STATIC_DATA_FROM_R2=1`, corrida 49239937350). `GET /data/cruces/manifest.json` y `GET /data/remuneraciones-38bis/history/index.json` responden 200 desde R2 con `Cache-Control: immutable` y SHA-256 idéntico al manifiesto.
+3. **Flip productivo**: este PR pone `STATIC_DATA_FROM_R2=1` en el Worker de producción y reaplica las rutas `/data/cruces/*` y `/data/remuneraciones-38bis/*` en la promoción. Pendiente tras merge: promover la versión candidata y verificar en producción por fetch directo (checksum + headers) antes de activar el prune.
+4. **Prune**: pendiente del flip verificado (`STATIC_DATA_PRUNE=1` + refresco; el conteo del export se imprime en el build y debe quedar < 20.000).
