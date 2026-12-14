@@ -71,6 +71,19 @@ describe("static site input release", () => {
     }
   });
 
+  it("acepta rutas public/data de slices en el manifiesto y sus claves de release", () => {
+    const manifest = buildStaticInputManifest({
+      entries: [
+        { path: "public/data/cruces/manifest.json", key: `projections/static-site-v1/releases/${"a".repeat(64)}/public/data/cruces/manifest.json`, size: 10, checksumSha256: "b".repeat(64) },
+        { path: "public/data/remuneraciones-38bis/page-0001.json", key: `projections/static-site-v1/releases/${"a".repeat(64)}/public/data/remuneraciones-38bis/page-0001.json`, size: 10, checksumSha256: "c".repeat(64) },
+      ],
+    });
+    assertStaticInputManifest(manifest);
+    assert.throws(() => assertStaticInputManifest(buildStaticInputManifest({
+      entries: [{ path: "public/data/secretos/x.json", key: `projections/static-site-v1/releases/${"a".repeat(64)}/public/data/secretos/x.json`, size: 10, checksumSha256: "d".repeat(64) }],
+    })), /STATIC_INPUT_MANIFEST_PATH_NOT_ALLOWED/);
+  });
+
   it("expande el grupo pages-slices a los JSON generados de cruces y 38 bis", () => {
     const root = mkdtempSync(join(tmpdir(), "cambiometro-pages-slices-"));
     try {
