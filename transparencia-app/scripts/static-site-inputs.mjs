@@ -71,7 +71,7 @@ const RETAINABLE_EXPENSE_SUBSET_PATHS = new Set([
   "data/lake-subsets/gastos-senado.subset.json",
 ]);
 
-const PAGES_SLICE_PATH = /^public\/data\/(?:cruces|remuneraciones-38bis)\/.+\.json$/;
+const PAGES_SLICE_PATH = /^public\/data\/(?:cruces|remuneraciones-38bis|transferencias|remuneraciones-unified)\/.+\.json$/;
 
 function allowedStaticPath(relativePath) {
   return STATIC_SITE_FILE_PATHS.includes(relativePath) || EXPENSE_PERIOD_PATH.test(relativePath) || PAGES_SLICE_PATH.test(relativePath);
@@ -172,7 +172,7 @@ export function parseRequestedStaticFiles({ files, groups, root } = {}) {
       // Slices generados en el build de Pages (public/data/**): se publican al
       // mismo manifiesto para poder servirlos desde R2 vía Worker.
       const base = resolve(root ?? process.cwd());
-      for (const dir of ["public/data/cruces", "public/data/remuneraciones-38bis"]) {
+      for (const dir of ["public/data/cruces", "public/data/remuneraciones-38bis", "public/data/transferencias", "public/data/remuneraciones-unified"]) {
         const absDir = resolve(base, dir);
         if (!existsSync(absDir)) continue;
         const stack = [absDir];

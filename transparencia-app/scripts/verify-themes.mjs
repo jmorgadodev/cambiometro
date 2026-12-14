@@ -9,7 +9,7 @@ const baseUrl = (process.env.VERIFY_BASE_URL || "http://127.0.0.1:3003").replace
 // y no se reporta como falla de consola/red. El contrato productivo se
 // verifica por fetch directo contra el dominio publicado.
 const slicesPruned = process.env.STATIC_DATA_PRUNE === "1";
-const isPrunedSliceUrl = (url) => slicesPruned && /\/data\/(?:cruces|remuneraciones-38bis)\//.test(url ?? "");
+const isPrunedSliceUrl = (url) => slicesPruned && /\/data\/(?:cruces|remuneraciones-38bis|transferencias|remuneraciones-unified)\//.test(url ?? "");
 const apiBaseUrl = (process.env.VERIFY_API_URL || baseUrl).replace(/\/$/, "");
 const outputDir = process.env.THEME_SCREENSHOTS_DIR || join(process.cwd(), "artifacts", "themes");
 const routes = [

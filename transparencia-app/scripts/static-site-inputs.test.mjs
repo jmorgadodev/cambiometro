@@ -76,6 +76,8 @@ describe("static site input release", () => {
       entries: [
         { path: "public/data/cruces/manifest.json", key: `projections/static-site-v1/releases/${"a".repeat(64)}/public/data/cruces/manifest.json`, size: 10, checksumSha256: "b".repeat(64) },
         { path: "public/data/remuneraciones-38bis/page-0001.json", key: `projections/static-site-v1/releases/${"a".repeat(64)}/public/data/remuneraciones-38bis/page-0001.json`, size: 10, checksumSha256: "c".repeat(64) },
+        { path: "public/data/transferencias/manifest.json", key: `projections/static-site-v1/releases/${"a".repeat(64)}/public/data/transferencias/manifest.json`, size: 10, checksumSha256: "e".repeat(64) },
+        { path: "public/data/remuneraciones-unified/manifest.json", key: `projections/static-site-v1/releases/${"a".repeat(64)}/public/data/remuneraciones-unified/manifest.json`, size: 10, checksumSha256: "f".repeat(64) },
       ],
     });
     assertStaticInputManifest(manifest);
@@ -87,7 +89,7 @@ describe("static site input release", () => {
   it("expande el grupo pages-slices a los JSON generados de cruces y 38 bis", () => {
     const root = mkdtempSync(join(tmpdir(), "cambiometro-pages-slices-"));
     try {
-      for (const [dir, file] of [["public/data/cruces", "manifest.json"], ["public/data/cruces", "p-0001.json"], ["public/data/remuneraciones-38bis", "manifest.json"], ["public/data/remuneraciones-38bis/history", "index.json"]]) {
+      for (const [dir, file] of [["public/data/cruces", "manifest.json"], ["public/data/cruces", "p-0001.json"], ["public/data/remuneraciones-38bis", "manifest.json"], ["public/data/remuneraciones-38bis/history", "index.json"], ["public/data/transferencias", "manifest.json"], ["public/data/remuneraciones-unified", "manifest.json"]]) {
         const target = join(root, dir, file);
         mkdirSync(join(target, ".."), { recursive: true });
         writeFileSync(target, "{}\n", "utf8");
@@ -99,6 +101,8 @@ describe("static site input release", () => {
         "public/data/cruces/p-0001.json",
         "public/data/remuneraciones-38bis/history/index.json",
         "public/data/remuneraciones-38bis/manifest.json",
+        "public/data/remuneraciones-unified/manifest.json",
+        "public/data/transferencias/manifest.json",
       ]);
     } finally {
       rmSync(root, { recursive: true, force: true });
