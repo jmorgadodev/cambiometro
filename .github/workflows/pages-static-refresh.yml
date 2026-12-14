@@ -113,7 +113,7 @@ jobs:
     needs: refresh-decision
     if: needs.refresh-decision.outputs.refresh == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - name: Checkout del código de la rama del despliegue
         uses: actions/checkout@v5
