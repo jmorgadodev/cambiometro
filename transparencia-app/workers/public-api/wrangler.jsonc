@@ -9,10 +9,13 @@
   "preview_urls": true,
   "vars": {
     "ALLOW_PUBLIC_D1_READS": "0",
-    "PREFER_TRANSFER_D1": "0"
+    "PREFER_TRANSFER_D1": "0",
+    "STATIC_DATA_FROM_R2": "0"
   },
   "routes": [
-    { "pattern": "cambiometro.impulsacv.cl/api/*", "zone_name": "impulsacv.cl" }
+    { "pattern": "cambiometro.impulsacv.cl/api/*", "zone_name": "impulsacv.cl" },
+    { "pattern": "cambiometro.impulsacv.cl/data/cruces/*", "zone_name": "impulsacv.cl" },
+    { "pattern": "cambiometro.impulsacv.cl/data/remuneraciones-38bis/*", "zone_name": "impulsacv.cl" }
   ],
   "d1_databases": [
     {
@@ -42,7 +45,8 @@
       "routes": [],
       "vars": {
         "ALLOW_PUBLIC_D1_READS": "0",
-        "PREFER_TRANSFER_D1": "0"
+        "PREFER_TRANSFER_D1": "0",
+        "STATIC_DATA_FROM_R2": "1"
       },
       "observability": { "enabled": true },
       "d1_databases": [
@@ -74,7 +78,8 @@
       "vars": {
         "READ_ONLY_PREVIEW": "1",
         "ALLOW_PUBLIC_D1_READS": "0",
-        "PREFER_TRANSFER_D1": "0"
+        "PREFER_TRANSFER_D1": "0",
+        "STATIC_DATA_FROM_R2": "1"
       },
       "observability": { "enabled": true },
       "d1_databases": [

@@ -73,6 +73,53 @@ describe("registros públicos R2", () => {
       expect(payload.meta.completeMonthlyPayroll).toBe(false);
     }
   });
+  it("sirve slices de cruces desde R2 cuando STATIC_DATA_FROM_R2=1", async () => {
+    const bucket = fakeBucket({
+      "projections/static-site-v1/manifest.json": {
+        files: [
+          { path: "public/data/cruces/manifest.json", key: "releases/test/public/data/cruces/manifest.json" },
+          { path: "public/data/cruces/p-0001.json", key: "releases/test/public/data/cruces/p-0001.json" },
+        ],
+      },
+      "releases/test/public/data/cruces/p-0001.json": [{ id: "edge-1" }],
+    });
+    const response = await worker.fetch(
+      new Request("https://example.test/data/cruces/p-0001.json"),
+      { PUBLIC_DATA: bucket as never, STATIC_DATA_FROM_R2: "1" } as never,
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual([{ id: "edge-1" }]);
+    expect(response.headers.get("Cache-Control")).toContain("immutable");
+    // Sin flag, delega siempre al asset de Pages (origen), nunca 404 propio.
+    vi.stubGlobal("fetch", async () => new Response("asset-pages", { status: 200 }));
+    try {
+      const off = await worker.fetch(
+        new Request("https://example.test/data/cruces/p-0001.json"),
+        { PUBLIC_DATA: fakeBucket({}) as never, STATIC_DATA_FROM_R2: "0" } as never,
+      );
+      expect(off.status).toBe(200);
+      expect(await off.text()).toBe("asset-pages");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+  it("delega al origen cuando el slice no está en el manifiesto R2", async () => {
+    const bucket = fakeBucket({
+      "projections/static-site-v1/manifest.json": { files: [] },
+    });
+    vi.stubGlobal("fetch", async () => new Response("asset-pages", { status: 200 }));
+    try {
+      const response = await worker.fetch(
+        new Request("https://example.test/data/cruces/p-0001.json"),
+        { PUBLIC_DATA: bucket as never, STATIC_DATA_FROM_R2: "1" } as never,
+      );
+      expect(response.status).toBe(200);
+      expect(await response.text()).toBe("asset-pages");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("no presenta Ley 19.862 como vacía cuando se consulta por la ruta genérica", async () => {
     const response = await worker.fetch(
       new Request("https://example.test/api/v1/records?source=ley-19862&limit=1"),

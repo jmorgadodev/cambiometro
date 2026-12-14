@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { join, resolve } from "node:path";
 
 /**
  * Files that are allowed to cross the ETL -> Pages boundary.
@@ -166,6 +166,27 @@ export function resolveSafeStaticPath(root, relativePath) {
 export function parseRequestedStaticFiles({ files, groups, root } = {}) {
   const requested = new Set();
   for (const group of groups ?? []) {
+    if (group === "pages-slices") {
+      // Slices generados en el build de Pages (public/data/**): se publican al
+      // mismo manifiesto para poder servirlos desde R2 vía Worker.
+      const base = resolve(root ?? process.cwd());
+      for (const dir of ["public/data/cruces", "public/data/remuneraciones-38bis"]) {
+        const absDir = resolve(base, dir);
+        if (!existsSync(absDir)) continue;
+        const stack = [absDir];
+        while (stack.length) {
+          const current = stack.pop();
+          for (const entry of readdirSync(current, { withFileTypes: true })) {
+            const full = join(current, entry.name);
+            if (entry.isDirectory()) stack.push(full);
+            else if (entry.isFile() && entry.name.endsWith(".json")) {
+              requested.add(full.slice(base.length + 1).replaceAll("\\", "/"));
+            }
+          }
+        }
+      }
+      continue;
+    }
     const paths = STATIC_SITE_FILE_GROUPS[group];
     if (!paths) throw new Error(`STATIC_INPUT_GROUP_UNKNOWN: ${group}`);
     for (const file of paths) requested.add(file);
