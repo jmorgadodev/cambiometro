@@ -61,3 +61,9 @@ Regla implementada en `scripts/etl/personal-apoyo-publication.mjs`:
 - Los cambios de monto de un reetiquetado se comparan y se bloquean salvo que coincidan exactamente con `ACCEPTED_SETTLEMENT_AMOUNT_CORRECTIONS` (autoridad, período, persona, cargo y ambos montos). La única entrada es la corrección de agosto arriba; queda registrada en `acceptedAmountRevisions`.
 
 Verificación: comparación sobre los datos reales del 15-12 ? `losses: []`, `amountRevisions: []`, `acceptedAmountRevisions: [agosto Kusánovic]`, `publish: true`. Suite del módulo 13/13 y eslint limpios en el worktree. La publicación efectiva se ejecuta con la tarea local del Senado tras integrar.
+
+## Tarea local del Senado - 15-12-2026
+
+El runner local publicaba ademas el release estatico con `publish-static-site-inputs.mjs`, un paso imposible en esta maquina: el manifiesto condicional se firma con credenciales S3 derivadas de un API token real, y el runtime sustituia `CLOUDFLARE_API_TOKEN` por la sesion OAuth de wrangler, que `/user/tokens/verify` rechaza (`R2_MANIFEST_TOKEN_VERIFY_FAILED`). El token general del entorno verifica activo pero no puede escribir en R2 (403).
+
+Ese release es redundante: `pages-static-refresh.yml` hidrata `projections/personal-apoyo-v1` desde R2 con el token de datos y escribe `data/personal-apoyo.json` en CI antes de construir. El runner local ahora publica solo la proyeccion y, si el contenido cambio, dispara el refresco de Pages. La proyeccion del corte del 15-12 quedo publicada (6.324 registros, version 2026-12-15T05-33-19-333Z).
