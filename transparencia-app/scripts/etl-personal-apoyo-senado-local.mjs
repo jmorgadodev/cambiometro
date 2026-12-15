@@ -1,10 +1,10 @@
 import { randomUUID, createHash } from "node:crypto";
-import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, symlinkSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { parsePersonalApoyoStaticPublicationResult, personalApoyoContentChecksum, personalApoyoDatasetForStaticRelease, shouldPublishPersonalApoyoCandidate, shouldReconcilePersonalApoyoStaticRelease, shouldRefreshPersonalApoyoPages, validatePersonalApoyoDataset } from "./etl/personal-apoyo-publication.mjs";
+import { personalApoyoContentChecksum, shouldPublishPersonalApoyoCandidate, shouldRefreshPersonalApoyoPages, validatePersonalApoyoDataset } from "./etl/personal-apoyo-publication.mjs";
 import { requireCloudflareDataCredentials } from "./etl/ci-env.mjs";
 import { selectCamaraAdvisoriesCredentials } from "./etl/camara-local-auth.mjs";
 
@@ -153,23 +153,14 @@ export function runIsolatedSenadoPersonalApoyo({
         "--bucket", BUCKET, "--remote", "--skip-d1"], { cwd: appRoot });
     }
     const pendingPages = existsSync(PENDING_PAGES);
-    let staticChanged = false;
-    let staticResult = null;
-    if (shouldReconcilePersonalApoyoStaticRelease({ contentChanged, pending: pendingPages })) {
-      const staticDataset = personalApoyoDatasetForStaticRelease(currentData, candidateData, contentChanged);
-      const staticInput = join(appRoot, "data", "personal-apoyo.json");
-      mkdirSync(dirname(staticInput), { recursive: true });
-      writeFileSync(staticInput, `${JSON.stringify(staticDataset)}\n`, "utf8");
-      const staticRelease = run(process.execPath, [join(appRoot, "scripts", "publish-static-site-inputs.mjs"), "--files", "data/personal-apoyo.json"], { cwd: appRoot });
-      staticResult = parsePersonalApoyoStaticPublicationResult(staticRelease.stdout);
-      staticChanged = staticResult.action === "published";
-      if (contentChanged || staticChanged) {
-        const pending = { createdAt: new Date().toISOString(), contentChecksum: personalApoyoContentChecksum(staticDataset), staticReleaseId: staticResult.releaseId };
-        writeFileSync(PENDING_PAGES, `${JSON.stringify(pending)}\n`, "utf8");
-      }
-    }
-
-    if (!shouldRefreshPersonalApoyoPages({ contentChanged, staticChanged, pending: pendingPages || existsSync(PENDING_PAGES) })) {
+    // El release estático lo construye siempre el refresco de Pages en CI:
+    // hidrata projections/personal-apoyo-v1 desde R2 con el token de datos y
+    // firma el manifiesto condicional. La máquina local no puede firmarlo (el
+    // token general no escribe R2 y la sesión OAuth no verifica como API
+    // token), así que publicarlo aquí sólo agregaba un paso imposible y dejaba
+    // la proyección R2 sin desplegar. La proyección ya publicada es la fuente.
+    const staticChanged = false;
+    if (!shouldRefreshPersonalApoyoPages({ contentChanged, staticChanged, pending: pendingPages })) {
       log(JSON.stringify({ action: "unchanged", contentChecksum: personalApoyoContentChecksum(candidateData), ...summary }));
       return { status: "unchanged", commit, summary };
     }
