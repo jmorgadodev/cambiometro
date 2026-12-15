@@ -38,3 +38,24 @@ CorrecciÃ³n (rama `codex/gastos-personal-acceso-20261213`):
 VerificaciÃ³n: 180 pruebas de gastos/personal/senado/cÃ¡mara en verde (15 archivos), incluidas regresiones nuevas de respaldo por navegador en support y en perÃ­odos de gastos; sintaxis de los scripts tocados verificada con `node --check`. La confirmaciÃ³n en el runner se hace con una corrida manual tras integrar (el navegador headless local ya respondiÃ³ 200).
 
 Primera corrida local completa (13-12-2026, runner del Senado contra la rama): la extracciÃ³n por navegador funcionÃ³ (10 pÃ¡ginas, **4.679 filas** vs. 3.827 publicadas; polÃ­tica conservada con aviso porque la pÃ¡gina ya no publica los montos), pero la publicaciÃ³n quedÃ³ **retenida por la guarda de historia**: el origen cambiÃ³ la `calidad_juridica` de cuatro contratos a textos de finiquito/cuotas (Kusanovic Glusevic, junâ€“ago 2026; Vial Maceratta, sep 2026, misma persona/cargo/monto salvo agosto: $2.232.221 publicado vs. $4.059.702 en el candidato). Sin revisiÃ³n documentada de esas correcciones no se publica (fail-closed, release vigente intacto). Pendiente: decisiÃ³n editorial sobre aceptar las correcciones del origen o normalizar la identidad del contrato; mientras tanto, el Senado sigue en el corte de octubre y el cron remoto se retirÃ³ (la tarea local diaria se instala tras actualizar el checkout canÃ³nico).
+
+## Decisión finiquitos del Senado — 15-12-2026
+
+Decisión de Jorge: normalizar la identidad de los contratos que el origen reetiqueta como finiquito/cuotas y aceptar la corrección de monto de agosto como corrección documentada de la fuente.
+
+Diff real obtenido contra el release vigente (candidato del 15-12, 4.679 filas del Senado): en los cuatro casos es la misma persona, el mismo cargo y el mismo período; sólo cambió `calidad_juridica` de `INDEFINIDO` a la etiqueta de término, salvo agosto:
+
+| Autoridad | Período | Persona | Antes | Candidato |
+| --- | --- | --- | --- | --- |
+| Kusanovic Glusevic | 2026-06 | Cárcamo Molina, José Víctor | `INDEFINIDO`, $5.256.847 | `Fqto-30-06-2026`, $5.256.847 |
+| Kusanovic Glusevic | 2026-07 | Cárcamo Molina, José Víctor | `INDEFINIDO`, $4.059.702 | `1a Cuota Fqto- Termino: 30-06-2026`, $4.059.702 |
+| Kusanovic Glusevic | 2026-08 | Cárcamo Molina, José Víctor | `INDEFINIDO`, $2.232.221 | `2a cuota Fqto-Termino 30-06-2026`, $4.059.702 |
+| Vial Maceratta | 2026-09 | Marshall Jiménez, Jorge Andrés | `INDEFINIDO`, $3.497.069 | `FQTO 30-09-2026`, $3.497.069 |
+
+Regla implementada en `scripts/etl/personal-apoyo-publication.mjs`:
+
+- `isSettlementCalidad` reconoce etiquetas de finiquito o cuotas (normaliza tildes y mayúsculas).
+- La guarda sigue emparejando primero por identidad completa; sólo las filas que el candidato etiqueta como finiquito/cuota se emparejan por persona y cargo dentro de la misma autoridad y período. Un cambio real de calidad jurídica, una baja o un período eliminado siguen bloqueando.
+- Los cambios de monto de un reetiquetado se comparan y se bloquean salvo que coincidan exactamente con `ACCEPTED_SETTLEMENT_AMOUNT_CORRECTIONS` (autoridad, período, persona, cargo y ambos montos). La única entrada es la corrección de agosto arriba; queda registrada en `acceptedAmountRevisions`.
+
+Verificación: comparación sobre los datos reales del 15-12 ? `losses: []`, `amountRevisions: []`, `acceptedAmountRevisions: [agosto Kusánovic]`, `publish: true`. Suite del módulo 13/13 y eslint limpios en el worktree. La publicación efectiva se ejecuta con la tarea local del Senado tras integrar.

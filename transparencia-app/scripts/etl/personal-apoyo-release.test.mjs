@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { test, expect } from "vitest";
 import { personalApoyoStaticSubset, verifyPersonalApoyoRelease } from "./personal-apoyo-release.mjs";
-import { parsePersonalApoyoStaticPublicationResult, personalApoyoDatasetForStaticRelease, shouldPublishPersonalApoyoCandidate, shouldReconcilePersonalApoyoStaticRelease, shouldRefreshPersonalApoyoPages } from "./personal-apoyo-publication.mjs";
+import { parsePersonalApoyoStaticPublicationResult, personalApoyoDatasetForStaticRelease, personalApoyoHistoryChanges, isSettlementCalidad, shouldPublishPersonalApoyoCandidate, shouldReconcilePersonalApoyoStaticRelease, shouldRefreshPersonalApoyoPages } from "./personal-apoyo-publication.mjs";
 
 const dataset = {
   generado_en: "2026-09-29T00:00:00.000Z",
@@ -88,4 +88,44 @@ test("extrae el resultado JSON de Wrangler aunque incluya su banner en stdout", 
     storageBudget: { currentBytes: 1 },
   });
   expect(() => parsePersonalApoyoStaticPublicationResult("wrangler error")).toThrow("PERSONAL_APOYO_STATIC_PUBLICATION_RESULT_INVALID");
+});
+
+const kusanovic = "KUSANOVIC GLUSEVIC ALEJANDRO";
+const carcamaro = { ano: 2026, mes: 8, apellido_paterno: "CARCAMO", apellido_materno: "MOLINA", nombre: "JOSE VICTOR", cargo: "JEFE (A) DE GABINETE Y CONDUCTOR", calidad_juridica: "INDEFINIDO", monto: 2232221, periodo: "2026-08" };
+const withSenateRows = (rows) => ({ ...dataset, senadores: { [kusanovic]: rows } });
+
+test("un reetiquetado finiquito/cuotas no cuenta como pérdida de historia", () => {
+  const relabeled = { ...carcamaro, calidad_juridica: "2a cuota Fqto-Termino 30-06-2026", monto: 4059702 };
+  const changes = personalApoyoHistoryChanges(withSenateRows([carcamaro]), withSenateRows([relabeled]), []);
+  expect(changes.losses).toEqual([]);
+  expect(changes.revisions).toHaveLength(1);
+});
+
+test("la corrección de agosto ya documentada publica y queda registrada", () => {
+  const relabeled = { ...carcamaro, calidad_juridica: "2a cuota Fqto-Termino 30-06-2026", monto: 4059702 };
+  const changes = personalApoyoHistoryChanges(withSenateRows([carcamaro]), withSenateRows([relabeled]));
+  expect(changes.amountRevisions).toEqual([]);
+  expect(changes.acceptedAmountRevisions).toHaveLength(1);
+  expect(shouldPublishPersonalApoyoCandidate(withSenateRows([carcamaro]), withSenateRows([relabeled]), minimums)).toBe(true);
+});
+
+test("un reetiquetado con un monto no documentado sigue bloqueando", () => {
+  const relabeled = { ...carcamaro, calidad_juridica: "2a cuota Fqto-Termino 30-06-2026", monto: 9000000 };
+  expect(() => shouldPublishPersonalApoyoCandidate(withSenateRows([carcamaro]), withSenateRows([relabeled]), minimums)).toThrow(/PERSONAL_APOYO_PUBLISHED_AMOUNTS_REVISED/);
+});
+
+test("un cambio real de calidad jurídica y una baja efectiva siguen bloqueando", () => {
+  const otherCalidad = { ...carcamaro, calidad_juridica: "PLAZO FIJO" };
+  expect(() => shouldPublishPersonalApoyoCandidate(withSenateRows([carcamaro]), withSenateRows([otherCalidad]), minimums)).toThrow(/PERSONAL_APOYO_PUBLISHED_HISTORY_LOSS/);
+  const companion = { ...carcamaro, apellido_paterno: "ROJAS", nombre: "MARIA", monto: 1500000 };
+  expect(() => shouldPublishPersonalApoyoCandidate(withSenateRows([carcamaro, companion]), withSenateRows([companion]), minimums)).toThrow(/PERSONAL_APOYO_PUBLISHED_HISTORY_LOSS/);
+});
+
+test("reconoce sólo las etiquetas de finiquito o cuotas", () => {
+  expect(isSettlementCalidad("Fqto-30-06-2026")).toBe(true);
+  expect(isSettlementCalidad("1a Cuota Fqto- Termino: 30-06-2026")).toBe(true);
+  expect(isSettlementCalidad("FQTO 30-09-2026")).toBe(true);
+  expect(isSettlementCalidad("INDEFINIDO")).toBe(false);
+  expect(isSettlementCalidad("PLAZO FIJO")).toBe(false);
+  expect(isSettlementCalidad("")).toBe(false);
 });
