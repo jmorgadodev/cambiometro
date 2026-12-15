@@ -14,4 +14,15 @@ describe("workflow de refresco de Pages", () => {
     expect(workflow).toContain("needs: refresh-decision");
     expect(workflow).toContain("if: needs.refresh-decision.outputs.refresh == 'true'");
   });
+  it("publica la proyección de personal de apoyo y refija el release antes de construir", () => {
+    const hydration = workflow.indexOf("name: Rehidratar Personal de Apoyo desde el release vigente de R2");
+    const publish = workflow.indexOf("npm run data:publish:static -- --files data/personal-apoyo.json,data/lake-subsets/personal-apoyo.subset.json");
+    const repin = workflow.indexOf("--release-set-file .ci-data-version/release-set.json", publish);
+    const build = workflow.indexOf("Construir Pages estático");
+
+    expect(hydration).toBeGreaterThanOrEqual(0);
+    expect(publish).toBeGreaterThan(hydration);
+    expect(repin).toBeGreaterThan(publish);
+    expect(build).toBeGreaterThan(repin);
+  });
 });

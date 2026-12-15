@@ -300,6 +300,20 @@ jobs:
             --output data/personal-apoyo.json \
             --subset data/lake-subsets/personal-apoyo.subset.json
 
+      - name: Publicar personal de apoyo y refijar el ReleaseSet
+        # La proyección propia avanza con la tarea local del Senado, fuera del
+        # ETL estático. Hidratarla sin publicar la entrada deja el manifiesto y
+        # el ReleaseSet en la versión anterior, y el siguiente build falla en
+        # DASHBOARD_PUBLISHED_INPUT_MISMATCH:data/personal-apoyo.json.
+        working-directory: transparencia-app
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_DATA_API_TOKEN }}
+        run: |
+          npm run data:publish:static -- --files data/personal-apoyo.json,data/lake-subsets/personal-apoyo.subset.json
+          npx wrangler r2 object get transparencia-public-data/projections/static-site-v1/manifest.json --file .ci-data-version/static-site-manifest.json --remote
+          npm run data:hydrate:static -- --required --required-all --manifest-file .ci-data-version/static-site-manifest.json --release-set-file .ci-data-version/release-set.json
+
       - name: Verificar calidad semántica de entradas estáticas
         working-directory: transparencia-app
         run: npm run check:static-input-quality
