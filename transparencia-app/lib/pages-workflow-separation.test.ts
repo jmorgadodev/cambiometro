@@ -65,4 +65,13 @@ describe("separación de workflows Pages", () => {
     expect(workflow).not.toContain("No hay manifest estático en R2; se usa el baseline versionado");
     expect(workflow).not.toContain("repair_reconciled");
   });
+
+  it("un build ui-only no adopta una proyección más nueva que su ReleaseSet", () => {
+    const uiRefresh = readFileSync(resolve(process.cwd(), "../.github/workflows/pages-ui-refresh.yml"), "utf8");
+
+    expect(uiRefresh).not.toContain("projections/personal-apoyo-v1");
+    expect(uiRefresh).not.toContain("verify-personal-apoyo-release.mjs");
+    expect(uiRefresh).toContain("--required-files data/personal-apoyo.json");
+    expect(uiRefresh).toContain("--only-files data/personal-apoyo.json");
+  });
 });
