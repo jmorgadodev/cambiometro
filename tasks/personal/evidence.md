@@ -25,6 +25,8 @@ Pendientes operativos: nuevas observaciones oficiales y validación/publicación
 Diagnóstico con logs reales:
 
 - **Personal de apoyo Senado (GitHub)**: todas las corridas diarias fallan desde el 16-10-2026 (último éxito 15-10) con `PERSONAL_APOYO_SOURCE_BLOCKED: https://www.senado.cl/transparencia/personal-de-apoyo-senadores`. La página de política y la API `web-back.senado.cl` están tras Cloudflare: responden 403 "Just a moment..." tanto desde runners como desde la máquina local con node/curl. El último release válido se conserva (fail-closed, sin datos nuevos desde octubre).
+
+> **Actualización 15-12-2026**: el workflow manual incorpora el preflight `scripts/probe-senado-source.mjs`, que usa la misma sesión de navegador del ETL para comprobar política y API. Si detecta el bloqueo, marca `source_blocked` y el job valida el release vigente sin intentar la ingesta: deja de fallar (y de enviar correo) por una condición que GitHub no puede superar. Verificado localmente: `blocked=false` (política 200 y API 200 con datos 2026); el mismo preflight en el runner debe reportar `blocked=true`. Cuando el origen esté disponible, el flujo completa ETL, comparación y publicación como antes.
 - **Personal de apoyo Cámara (tarea local)**: la corrida programada del 07-12 falló en la primera consulta `personaldepoyo.aspx?prmId=1009` con el mismo bloqueo intermitente de Cloudflare; una corrida manual posterior (08-12) sí avanzó. Verificado el 13-12: `curl` local a esa misma URL responde 200 con la tabla real.
 - **Asesorías externas Cámara**: última corrida 18-11 con resultado 1; comparte el runtime Cámara.
 
