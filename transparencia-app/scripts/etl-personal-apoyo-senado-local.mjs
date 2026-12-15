@@ -3,8 +3,7 @@ import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSyn
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
-import { personalApoyoContentChecksum, shouldPublishPersonalApoyoCandidate, shouldRefreshPersonalApoyoPages, validatePersonalApoyoDataset } from "./etl/personal-apoyo-publication.mjs";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { requireCloudflareDataCredentials } from "./etl/ci-env.mjs";
 import { selectCamaraAdvisoriesCredentials } from "./etl/camara-local-auth.mjs";
 
@@ -72,8 +71,8 @@ function pagesRunId(repo, sha, dispatchedAt) {
   return match?.databaseId ? String(match.databaseId) : null;
 }
 
-function counts(dataset) {
-  return validatePersonalApoyoDataset(dataset);
+function counts(publication, dataset) {
+  return publication.validatePersonalApoyoDataset(dataset);
 }
 
 /**
@@ -84,7 +83,7 @@ function counts(dataset) {
  * desde origin/main, manifiesto R2 verificado byte a byte y publicación
  * fail-closed; sin cambios, no republica.
  */
-export function runIsolatedSenadoPersonalApoyo({
+export async function runIsolatedSenadoPersonalApoyo({
   sourceApp = APP_ROOT,
   runtimeBase = RUNTIME_BASE,
   ref = "origin/main",
@@ -130,6 +129,10 @@ export function runIsolatedSenadoPersonalApoyo({
 
     const runDir = join(workspace, "etl-run");
     mkdirSync(runDir, { recursive: true });
+    // El checkout canónico puede quedar detrás de origin/main: la decisión de
+    // publicar y la guarda de historia se resuelven con el código del commit
+    // recién extraído, no con el de la copia que lanzó la tarea.
+    const publication = await import(pathToFileURL(join(appRoot, "scripts", "etl", "personal-apoyo-publication.mjs")).href);
     const currentManifest = join(runDir, "current-manifest.json");
     const currentRaw = join(runDir, "current.json");
     const current = join(runDir, "current-verified.json");
@@ -145,8 +148,8 @@ export function runIsolatedSenadoPersonalApoyo({
 
     const currentData = JSON.parse(readFileSync(current, "utf8"));
     const candidateData = JSON.parse(readFileSync(candidate, "utf8"));
-    const summary = counts(candidateData);
-    const contentChanged = shouldPublishPersonalApoyoCandidate(currentData, candidateData);
+    const summary = counts(publication, candidateData);
+    const contentChanged = publication.shouldPublishPersonalApoyoCandidate(currentData, candidateData);
     const checksum = createHash("sha256").update(readFileSync(candidate)).digest("hex");
     if (contentChanged) {
       run(process.execPath, [join(appRoot, "scripts", "publish-personal-apoyo.mjs"), "--input", candidate,
@@ -160,8 +163,8 @@ export function runIsolatedSenadoPersonalApoyo({
     // token), así que publicarlo aquí sólo agregaba un paso imposible y dejaba
     // la proyección R2 sin desplegar. La proyección ya publicada es la fuente.
     const staticChanged = false;
-    if (!shouldRefreshPersonalApoyoPages({ contentChanged, staticChanged, pending: pendingPages })) {
-      log(JSON.stringify({ action: "unchanged", contentChecksum: personalApoyoContentChecksum(candidateData), ...summary }));
+    if (!publication.shouldRefreshPersonalApoyoPages({ contentChanged, staticChanged, pending: pendingPages })) {
+      log(JSON.stringify({ action: "unchanged", contentChecksum: publication.personalApoyoContentChecksum(candidateData), ...summary }));
       return { status: "unchanged", commit, summary };
     }
 
@@ -214,7 +217,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       process.env.CLOUDFLARE_API_TOKEN = credentials.token;
     }
     run("git", ["-C", REPO_ROOT, "fetch", "origin", "main"], { cwd: REPO_ROOT });
-    runIsolatedSenadoPersonalApoyo({ ref, prepareOnly: args.includes("--prepare-only") });
+    await runIsolatedSenadoPersonalApoyo({ ref, prepareOnly: args.includes("--prepare-only") });
   } catch (error) {
     log(JSON.stringify({ action: "failed", message: error?.message ?? String(error) }));
     process.exitCode = 1;
