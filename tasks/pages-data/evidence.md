@@ -39,3 +39,13 @@ Transferencias (`data/transferencias/**`, ~1.194 archivos) y `remuneraciones-uni
 ## Migración transferencias + remuneraciones-unified — 14-12-2026
 
 Por instrucción de Jorge se extiende el mismo patrón a `public/data/transferencias/**` y `public/data/remuneraciones-unified/**`: prefijos del Worker, rutas de zona y de promoción, grupo `pages-slices`, allowlist del manifiesto, prune del export y tolerancia E2E local acotada a esas rutas. Secuencia: merge → promover Worker (verificar contra fallback de Pages) → refresco de datos (publica slices tras el gate y despliega el export podado) → verificación por fetch directo con checksum contra el manifiesto. Rollback: revertir el flip de rutas/prefijos y `STATIC_DATA_PRUNE=0` con refresco.
+
+## Hidratación estática incremental y en paralelo — 15-12-2026
+
+La guardia de publicación falló dos veces el 15-12 (`STATIC_RELEASE_NOT_REFRESHED_AFTER_ETL` en Cámara y Votaciones Cámara): esperaba 30 min y el refresco tardaba ~52 min. Causa: el paso «Hidratar entradas estáticas completas desde R2» corría sin `--manifest-file`, por lo que `readExistingManifest()` devolvía `null` y descargaba las 2.432 entradas una por una aunque ya estuvieran restauradas desde la caché; cada entrada abre un proceso wrangler (~1,4 s), lo que sumaba casi una hora.
+
+1. `hydrate-static-site-inputs.mjs` descarga con paralelismo acotado (`--concurrency`, por defecto 6; `STATIC_INPUT_CONCURRENCY`) usando un pool probado en `static-input-pool.test.mjs`, y reporta `downloaded`/`reused`.
+2. `pages-static-refresh.yml` y `pages-ui-refresh.yml` pasan `--manifest-file .ci-data-version/static-site-manifest.json` también en el paso de hidratación en frío, de modo que los archivos restaurados desde caché se reutilizan y solo se descargan los cambiados.
+3. `etl-publication-guard.yml` sube su presupuesto a 45 min de espera y 50 min de job como red de seguridad; con la hidratación incremental el refresco habitual vuelve a quedar bajo el umbral.
+
+Rollback: revertir los tres archivos. El script mantiene el comportamiento serial si se pasa `--concurrency 1`.
