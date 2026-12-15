@@ -44,6 +44,16 @@ jobs:
         working-directory: transparencia-app
         run: npx playwright install --with-deps chromium
 
+      - name: Detectar disponibilidad de la fuente del Senado
+        # GitHub Actions recibe 403 de Cloudflare en www.senado.cl y
+        # web-back.senado.cl incluso con navegador real. Cuando ocurre, este job
+        # valida el release vigente en vez de fallar por una ingesta imposible;
+        # la extracción diaria vive en la tarea local.
+        id: source
+        if: inputs.verify_release_only != true
+        working-directory: transparencia-app
+        run: node scripts/probe-senado-source.mjs
+
       - name: Exigir credenciales de datos
         shell: bash
         env:
@@ -66,18 +76,18 @@ jobs:
           node scripts/verify-personal-apoyo-release.mjs --manifest /tmp/personal-apoyo-manifest.json --input /tmp/personal-apoyo-downloaded.json --output /tmp/personal-apoyo-current.json --subset /tmp/personal-apoyo-verified-subset.json
 
       - name: Ejecutar ETL desde la última proyección válida
-        if: inputs.verify_release_only != true
+        if: ${{ inputs.verify_release_only != true && steps.source.outputs.blocked != 'true' }}
         working-directory: transparencia-app
         run: npm run etl:personal-apoyo -- --source senado --input /tmp/personal-apoyo-current.json --output /tmp/personal-apoyo-next.json
 
       - name: Comparar contenido validado con el release vigente
         id: changes
-        if: ${{ inputs.verify_release_only != true }}
+        if: ${{ inputs.verify_release_only != true && steps.source.outputs.blocked != 'true' }}
         working-directory: transparencia-app
         run: node scripts/compare-personal-apoyo-candidate.mjs --current /tmp/personal-apoyo-current.json --candidate /tmp/personal-apoyo-next.json
 
       - name: Publicar personal de apoyo sólo en R2
-        if: inputs.verify_release_only != true && steps.changes.outputs.changed == 'true'
+        if: ${{ inputs.verify_release_only != true && steps.source.outputs.blocked != 'true' && steps.changes.outputs.changed == 'true' }}
         working-directory: transparencia-app
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -85,7 +95,7 @@ jobs:
         run: npm run data:publish:personal-apoyo -- --input /tmp/personal-apoyo-next.json --bucket transparencia-public-data --remote --skip-d1
 
       - name: Publicar entrada estática validada para Pages
-        if: inputs.verify_release_only != true && steps.changes.outputs.changed == 'true'
+        if: ${{ inputs.verify_release_only != true && steps.source.outputs.blocked != 'true' && steps.changes.outputs.changed == 'true' }}
         working-directory: transparencia-app
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

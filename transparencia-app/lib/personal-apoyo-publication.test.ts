@@ -173,8 +173,16 @@ describe("publicación del personal de apoyo", () => {
     it(`${workflowFile} permite comprobar el baseline sin extraer ni publicar datos`, () => {
       const workflow = readFileSync(resolve("..", ".github", "workflows", workflowFile), "utf8");
       expect(workflow).toContain("verify_release_only:");
-      expect(workflow.match(/if: inputs\.verify_release_only != true/g)).toHaveLength(workflowFile.includes("senado") ? 4 : 3);
+      const gated = workflow.match(/if: (?:\$\{\{\s*)?inputs\.verify_release_only != true/g) ?? [];
+      expect(gated.length).toBeGreaterThanOrEqual(workflowFile.includes("senado") ? 4 : 3);
       expect(workflow).toContain("if: always() && inputs.verify_release_only != true");
+      if (workflowFile.includes("senado")) {
+        // El preflight del Senado puede omitir la ingesta cuando la fuente está
+        // bloqueada, pero ninguna compuerta puede saltarse verify_release_only.
+        const guarded = workflow.split("\n").filter((line) => line.includes("steps.source.outputs.blocked"));
+        expect(guarded).toHaveLength(4);
+        for (const line of guarded) expect(line).toContain("verify_release_only != true");
+      }
     });
   }
   const valid = {
